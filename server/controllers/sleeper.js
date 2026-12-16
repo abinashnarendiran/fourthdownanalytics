@@ -103,15 +103,15 @@ module.exports.getSleeperLeagueStatus = async (req, res) => {
     const leagueSeason = sleeperData.season;
     const sleeperStatus = sleeperData.status || "not_started";
 
-    // Fantasy season finished?
+    // Fantasy league's full season is finished only after Sleeper reports complete.
     const seasonFinished = sleeperStatus === "complete";
 
     // ✅ Determine current fantasy week (CORRECT)
     let currentWeek = null;
 
     if (
-      sleeperStatus === "in_season" &&
-      nflSeasonType === "regular" &&
+      (sleeperStatus === "in_season" || sleeperStatus === "post_season") &&
+      (nflSeasonType === "regular" || nflSeasonType === "post") &&
       leagueSeason === nflSeason
     ) {
       currentWeek = nflWeek;
@@ -121,7 +121,7 @@ module.exports.getSleeperLeagueStatus = async (req, res) => {
     return res.json({
       seasonYear: leagueSeason, // e.g. 2025
       currentWeek, // null unless fantasy season is active
-      leagueStatus: sleeperStatus, // pre_draft | in_season | complete
+      leagueStatus: sleeperStatus,
       seasonFinished,
     });
   } catch (error) {
@@ -354,7 +354,7 @@ module.exports.getSleeperPowerRankingsSeasonData = async (req, res) => {
       });
     }
 
-    // In Season
+    // In-season and post-season leagues use active-season rankings.
     const inSeasonResult = await inSeason({
       leagueId,
       rosters,
