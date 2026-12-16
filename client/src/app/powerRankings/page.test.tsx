@@ -25,7 +25,7 @@ interface ApiOptions {
   status?: Record<string, unknown>;
   league?: Record<string, unknown> | ((week: number) => Record<string, unknown>);
   rankingsError?: string;
-  rankingsDelayMs?: number;
+  rankingsDelayMs?: number | ((week: number) => number);
   onRankings?: (body: { id: string; week: number }) => void;
 }
 
@@ -43,7 +43,10 @@ function mockPowerRankingsApi({
     http.post(apiUrl("sleeper/getSleeperPowerRankingsSeasonData"), async ({ request }) => {
       const body = (await request.json()) as { id: string; week: number };
       onRankings?.(body);
-      if (rankingsDelayMs) await delay(rankingsDelayMs);
+      const delayMs = typeof rankingsDelayMs === "function"
+        ? rankingsDelayMs(body.week)
+        : rankingsDelayMs;
+      if (delayMs) await delay(delayMs);
       if (rankingsError) return HttpResponse.json({ message: rankingsError }, { status: 500 });
       const resolved = typeof leagueBody === "function" ? leagueBody(body.week) : leagueBody;
       return HttpResponse.json({ status: String(status.leagueStatus), league: resolved });
@@ -155,6 +158,31 @@ describe("Power rankings page", () => {
     expect(onRankings).toHaveBeenLastCalledWith({ id: "db-1", week: 3 });
   });
 
+  it("ignores an older rankings response after the selected week changes", async () => {
+    mockPowerRankingsApi({
+      rankingsDelayMs: (week) => (week === 5 ? 300 : 0),
+      league: (week) => ({
+        powerRankings: [
+          makeRanking({
+            rosterId: 1,
+            teamName: week === 5 ? "Slow Week Five Leaders" : "Fast Week Three Leaders",
+            powerScore: 10,
+          }),
+        ],
+      }),
+    });
+    const user = userEvent.setup();
+
+    renderWithProviders(<PowerRankingsPage />);
+    await waitFor(() => expect(screen.getByLabelText("Select Week")).toBeEnabled());
+    await user.selectOptions(screen.getByLabelText("Select Week"), "3");
+
+    expect(await screen.findByText("Fast Week Three Leaders")).toBeInTheDocument();
+    await delay(350);
+    expect(screen.getByText("Fast Week Three Leaders")).toBeInTheDocument();
+    expect(screen.queryByText("Slow Week Five Leaders")).not.toBeInTheDocument();
+  });
+
   it("explains that stats are not available for a pre-draft league without requesting rankings", async () => {
     const onRankings = vi.fn();
     mockPowerRankingsApi({ status: preDraftStatus, onRankings });
@@ -230,6 +258,21 @@ describe("Power rankings page", () => {
     const seededRows = tableRows().filter((row) => within(row).queryByText("Playoffs"));
     expect(seededRows).toHaveLength(1);
     expect(within(seededRows[0]).getByText("Top Seed")).toBeInTheDocument();
+  });
+
+  it("disables playoff seeding when the league has zero playoff spots", async () => {
+    mockPowerRankingsApi({
+      league: {
+        playoffTeams: 0,
+        powerRankings: rankings,
+      },
+    });
+
+    renderWithProviders(<PowerRankingsPage />);
+    await screen.findByRole("table");
+
+    expect(screen.getByRole("button", { name: "Season Rankings" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Playoff Seeding" })).toBeDisabled();
   });
 
   it("opens the quick-view drawer for a team and closes it with Escape", async () => {

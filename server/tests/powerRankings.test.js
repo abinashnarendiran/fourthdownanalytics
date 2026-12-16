@@ -509,6 +509,71 @@ test("Power Rankings show a neutral trend for unchanged and newly ranked teams",
   );
 });
 
+test("Power Rankings break equal scores consistently before calculating trends", () => {
+  const rosters = [
+    {
+      rosterId: 1,
+      owner: { display_name: "zebra-owner" },
+      metadata: { team_name: "Zebras" },
+    },
+    {
+      rosterId: 2,
+      owner: { display_name: "amy-owner" },
+      metadata: { team_name: "Amy" },
+    },
+  ];
+  const users = [
+    { display_name: "zebra-owner", metadata: { team_name: "Zebras" } },
+    { display_name: "amy-owner", metadata: { team_name: "Amy" } },
+  ];
+
+  const result = computePowerRankings(
+    rosters,
+    users,
+    {
+      1: [
+        { rosterId: 1, points: 90, opponent_points: 80 },
+        { rosterId: 2, points: 95, opponent_points: 100 },
+      ],
+    },
+    SINGLE_REGULAR_WEEK,
+    [],
+    [],
+    1,
+    [
+      { rosterId: 1, rank: 1 },
+      { rosterId: 2, rank: 2 },
+    ],
+  );
+
+  assert.equal(result.error, null);
+  assert.deepEqual(
+    result.data.map(({ rosterId, powerScore, rank, trend, rankChange }) => ({
+      rosterId,
+      powerScore,
+      rank,
+      trend,
+      rankChange,
+    })),
+    [
+      {
+        rosterId: 2,
+        powerScore: 95,
+        rank: 1,
+        trend: "▲",
+        rankChange: 1,
+      },
+      {
+        rosterId: 1,
+        powerScore: 95,
+        rank: 2,
+        trend: "▼",
+        rankChange: -1,
+      },
+    ],
+  );
+});
+
 test("Power Rankings return a failure result instead of throwing on bad input", () => {
   const result = computePowerRankings(null, [], {}, SINGLE_REGULAR_WEEK);
 

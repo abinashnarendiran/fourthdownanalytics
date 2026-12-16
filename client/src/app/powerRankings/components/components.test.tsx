@@ -26,6 +26,18 @@ describe("ViewToggle", () => {
     await user.click(screen.getByRole("button", { name: "Season Rankings" }));
     expect(onViewChange).toHaveBeenLastCalledWith("season");
   });
+
+  it("disables playoff seeding when no playoff spots are configured", () => {
+    render(
+      <ViewToggle
+        view="season"
+        onViewChange={vi.fn()}
+        playoffTeams={0}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Playoff Seeding" })).toBeDisabled();
+  });
 });
 
 describe("InfoTip", () => {

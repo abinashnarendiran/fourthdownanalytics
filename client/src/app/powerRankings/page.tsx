@@ -46,9 +46,9 @@ const toRankedTeams = (rankings: PowerRankingViewModel[]): RankedTeam[] => {
         rosterId: r.rosterId,
         teamName: r.teamName,
         owner: r.owner,
-        actualWins: r.actualWins,
-        actualLosses: derived?.actualLosses ?? 0,
-        actualTies: 0,
+        actualWins: r.weeklyScores.reduce((sum, week) => sum + week.wins, 0),
+        actualLosses: r.weeklyScores.reduce((sum, week) => sum + week.losses, 0),
+        actualTies: r.weeklyScores.reduce((sum, week) => sum + week.ties, 0),
         pointsFor: r.totalPoints,
         powerScore: r.powerScore,
         rank: r.rank,
@@ -110,8 +110,7 @@ export default function PowerRankingsPage() {
   const dataRequestsRef = useRef(
     new Map<string, Promise<ApiResult<RankingsPayload>>>(),
   );
-  const statusActiveRef = useRef(true);
-  const rankingsActiveRef = useRef(true);
+  const rankingsRequestKeyRef = useRef<string | null>(null);
 
   const loading = loadingStatus || loadingData;
 
@@ -126,13 +125,14 @@ export default function PowerRankingsPage() {
   useEffect(() => {
     if (!selectedLeague) return;
 
-    statusActiveRef.current = true;
+    let active = true;
+    const leagueId = selectedLeague.id;
 
     const fetchStatus = async () => {
       const [requestError, status] = await getSleeperLeagueStatus(
-        selectedLeague.id,
+        leagueId,
       );
-      if (!statusActiveRef.current) return;
+      if (!active) return;
 
       if (requestError) {
         setError(requestError.message);
@@ -147,7 +147,7 @@ export default function PowerRankingsPage() {
     };
 
     void fetchStatus().catch((requestError: unknown) => {
-      if (!statusActiveRef.current) return;
+      if (!active) return;
       setError(
         requestError instanceof Error
           ? requestError.message
@@ -159,7 +159,7 @@ export default function PowerRankingsPage() {
     });
 
     return () => {
-      statusActiveRef.current = false;
+      active = false;
     };
   }, [selectedLeague]);
 
@@ -169,20 +169,17 @@ export default function PowerRankingsPage() {
       return;
     }
 
-    rankingsActiveRef.current = true;
+    const key = `${selectedLeague.id}:${selectedWeek}:power`;
+    let active = true;
+    rankingsRequestKeyRef.current = key;
 
     const fetchPowerRankings = async () => {
-      const key = `${selectedLeague.id}:${selectedWeek}:power`;
       const requests = dataRequestsRef.current;
       const existing = requests.get(key);
 
       if (existing) {
         const [requestError, payload] = await existing;
-        if (
-          !rankingsActiveRef.current ||
-          key !== `${selectedLeague.id}:${selectedWeek}:power`
-        )
-          return;
+        if (!active || rankingsRequestKeyRef.current !== key) return;
         if (requestError) {
           setError(requestError.message);
           setTeams([]);
@@ -229,12 +226,7 @@ export default function PowerRankingsPage() {
       requests.set(key, request);
 
       const [requestError, payload] = await request;
-      // BOTH checks now: active flag AND verify request key matches current selection
-      if (
-        !rankingsActiveRef.current ||
-        key !== `${selectedLeague.id}:${selectedWeek}:power`
-      )
-        return;
+      if (!active || rankingsRequestKeyRef.current !== key) return;
 
       if (requestError) {
         setError(requestError.message);
@@ -251,7 +243,7 @@ export default function PowerRankingsPage() {
     };
 
     void fetchPowerRankings().catch((requestError: unknown) => {
-      if (!rankingsActiveRef.current) return;
+      if (!active || rankingsRequestKeyRef.current !== key) return;
       setError(
         requestError instanceof Error
           ? requestError.message
@@ -262,7 +254,10 @@ export default function PowerRankingsPage() {
     });
 
     return () => {
-      rankingsActiveRef.current = false;
+      active = false;
+      if (rankingsRequestKeyRef.current === key) {
+        rankingsRequestKeyRef.current = null;
+      }
     };
   }, [selectedLeague, leagueMetaData, selectedWeek]);
 
@@ -300,9 +295,20 @@ export default function PowerRankingsPage() {
     setDrawOpen(true);
   }, []);
 
+  const handleViewChange = useCallback(
+    (nextView: "season" | "playoff") => {
+      if (nextView === "playoff" && playoffTeams <= 0) return;
+      setView(nextView);
+    },
+    [playoffTeams],
+  );
+
   const selectedTeam = teams.find((t) => t.rosterId === selectedTeamId) || null;
+  const effectiveView = playoffTeams > 0 ? view : "season";
   const displayedTeams =
-    view === "playoff" ? seedForPlayoffs(teams, playoffTeams) : teams;
+    effectiveView === "playoff"
+      ? seedForPlayoffs(teams, playoffTeams)
+      : teams;
 
   return (
     <Protected>
@@ -365,19 +371,20 @@ export default function PowerRankingsPage() {
                   </p>
                 </div>
                 <ViewToggle
-                  view={view}
-                  onViewChange={setView}
+                  view={effectiveView}
+                  onViewChange={handleViewChange}
+                  playoffTeams={playoffTeams}
                 />
               </div>
 
               <div className="rounded-2xl border border-border bg-background p-6">
                 <h3 className="mb-4 text-lg font-bold text-foreground">
-                  {view === "season" ? "Season Rankings" : "Playoff Seeding"}
+                  {effectiveView === "season" ? "Season Rankings" : "Playoff Seeding"}
                 </h3>
                 <StandingsTable
                   teams={displayedTeams}
                   onRowClick={handleRowClick}
-                  playoffSeeds={view === "playoff" ? playoffTeams : undefined}
+                  playoffSeeds={effectiveView === "playoff" ? playoffTeams : undefined}
                 />
               </div>
 

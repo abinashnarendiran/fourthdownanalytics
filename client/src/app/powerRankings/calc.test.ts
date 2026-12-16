@@ -107,7 +107,7 @@ describe("calc.ts", () => {
 
   describe("computeAllPlayWinPercentage", () => {
     it("returns all zeros if no matchups", () => {
-      const result = computeAllPlayWinPercentage([], new Map());
+      const result = computeAllPlayWinPercentage([], new Map(), 1);
       expect(result.wins).toBe(0);
       expect(result.losses).toBe(0);
       expect(result.ties).toBe(0);
@@ -130,7 +130,7 @@ describe("calc.ts", () => {
         ],
       ]);
 
-      const result = computeAllPlayWinPercentage(teamScores, allTeamScores);
+      const result = computeAllPlayWinPercentage(teamScores, allTeamScores, 1);
       expect(result.wins).toBeGreaterThan(0);
       expect(result.percentage).toBeGreaterThan(0);
     });

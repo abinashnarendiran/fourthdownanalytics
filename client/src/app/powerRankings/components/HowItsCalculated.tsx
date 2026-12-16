@@ -70,7 +70,7 @@ export const HowItsCalculated: React.FC<HowItsCalculatedProps> = () => (
         <ul className="mt-1 list-inside space-y-1 text-xs">
           <li>• Seeded by actual record (wins, then ties)</li>
           <li>• Tie-break by Points For</li>
-          <li>• Top 6 teams are marked as in the playoffs</li>
+          <li>• The league&apos;s configured number of teams are marked as in the playoffs</li>
         </ul>
       </div>
     </div>
