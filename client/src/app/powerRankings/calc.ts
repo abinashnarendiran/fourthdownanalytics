@@ -52,11 +52,7 @@ export interface DerivedRecords {
 /**
  * Formats an actual W-L(-T) record. Half-wins (ties) show one decimal.
  */
-export function formatRecord(
-  wins: number,
-  losses: number,
-  ties = 0,
-): string {
+export function formatRecord(wins: number, losses: number, ties = 0): string {
   const fmt = (n: number): string =>
     Number.isInteger(n) ? String(n) : n.toFixed(1);
   const tieSuffix = ties > 0 ? `–${fmt(ties)}` : "";
@@ -83,7 +79,10 @@ export function deriveRecords(
     const actualWins = Number.isFinite(t.actualWins) ? t.actualWins : 0;
     const expected = Number.isFinite(t.expectedWins) ? t.expectedWins : 0;
     const games = weeksPlayed * opponents;
-    const allPlayWins = Math.min(games, Math.max(0, Math.round(expected * opponents)));
+    const allPlayWins = Math.min(
+      games,
+      Math.max(0, Math.round(expected * opponents)),
+    );
     result.set(t.rosterId, {
       actualLosses: Math.max(0, weeksPlayed - actualWins),
       allPlayWins,
@@ -108,7 +107,10 @@ export function computeWMA(weeklyPoints: number[]): number {
   const weights = nonZeroPoints.map((_, i) => i + 1);
   const totalWeight = weights.reduce((sum, w) => sum + w, 0);
 
-  const weightedSum = nonZeroPoints.reduce((sum, p, i) => sum + p * weights[i], 0);
+  const weightedSum = nonZeroPoints.reduce(
+    (sum, p, i) => sum + p * weights[i],
+    0,
+  );
   return weightedSum / totalWeight;
 }
 
@@ -160,8 +162,7 @@ export function computeAllPlayWinPercentage(
   });
 
   const totalMatchups = totalWins + totalLosses + totalTies;
-  const percentage =
-    totalMatchups > 0 ? (totalWins / totalMatchups) * 100 : 0;
+  const percentage = totalMatchups > 0 ? (totalWins / totalMatchups) * 100 : 0;
 
   return {
     wins: totalWins,
@@ -191,16 +192,12 @@ export function computePowerScore(
  */
 export function compareTeams(a: RankedTeam, b: RankedTeam): number {
   // All-play win % (desc)
+  const totalAllPlayGames = a.allPlayWins + a.allPlayLosses + a.allPlayTies;
   const allPlayPctA =
-    a.allPlayWins + a.allPlayLosses + a.allPlayTies > 0
-      ? (a.allPlayWins / (a.allPlayWins + a.allPlayLosses + a.allPlayTies)) *
-        100
-      : 0;
+    totalAllPlayGames > 0 ? (a.allPlayWins / totalAllPlayGames) * 100 : 0;
+  const totalAllPlayGamesB = b.allPlayWins + b.allPlayLosses + b.allPlayTies;
   const allPlayPctB =
-    b.allPlayWins + b.allPlayLosses + b.allPlayTies > 0
-      ? (b.allPlayWins / (b.allPlayWins + b.allPlayLosses + b.allPlayTies)) *
-        100
-      : 0;
+    totalAllPlayGamesB > 0 ? (b.allPlayWins / totalAllPlayGamesB) * 100 : 0;
   if (Math.abs(allPlayPctA - allPlayPctB) > 0.01) {
     return allPlayPctB - allPlayPctA;
   }
@@ -281,7 +278,9 @@ export function computeRankProgression(
       const maxWMA = Math.max(
         ...Array.from(allTeamsWeeklyScores.values())
           .flatMap((scores) =>
-            scores.filter((s) => s.week <= upToWeek).map((s) => s.starterPoints),
+            scores
+              .filter((s) => s.week <= upToWeek)
+              .map((s) => s.starterPoints),
           )
           .reduce((acc, points) => {
             acc.push(points);
