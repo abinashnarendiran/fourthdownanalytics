@@ -2,8 +2,14 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { FantasyLeague } from "@/types/viewModels/integrations";
-import type { DashboardLeagueStatus, PowerRankingViewModel } from "@/types/viewModels/dashboard";
-import { getSleeperLeagueStatus, getSleeperPowerRankingsSeasonData } from "@/api/sleeper";
+import type {
+  DashboardLeagueStatus,
+  PowerRankingViewModel,
+} from "@/types/viewModels/dashboard";
+import {
+  getSleeperLeagueStatus,
+  getSleeperPowerRankingsSeasonData,
+} from "@/api/sleeper";
 import { LEAGUE_STATUS } from "@/constants/leagueStatusSleeper";
 import { MainLayout } from "../components/MainLayout";
 import { Protected } from "../components/Protected";
@@ -17,6 +23,7 @@ import RankProgressionChart from "./components/RankProgressionChart";
 import TeamQuickViewDrawer from "./components/TeamQuickViewDrawer";
 import HowItsCalculated from "./components/HowItsCalculated";
 import {
+  computeRankProgression,
   deriveRecords,
   rankTeams,
   seedForPlayoffs,
@@ -25,12 +32,14 @@ import {
 
 type ApiResult<T> = [Error | null, T | null];
 
-// The API does not expose the league's playoff team count for this view.
-const PLAYOFF_SEEDS = 6;
+interface RankingsPayload {
+  rankings: PowerRankingViewModel[];
+  playoffTeams: number;
+};
 
 const toRankedTeams = (rankings: PowerRankingViewModel[]): RankedTeam[] => {
   const records = deriveRecords(rankings);
-  return rankTeams(
+  const ranked = rankTeams(
     rankings.map((r) => {
       const derived = records.get(r.rosterId);
       return {
@@ -55,6 +64,31 @@ const toRankedTeams = (rankings: PowerRankingViewModel[]): RankedTeam[] => {
       };
     }),
   );
+
+  const progression = computeRankProgression(
+    rankings.map((r) => r.rosterId),
+    new Map(rankings.map((r) => [r.rosterId, r.weeklyScores])),
+    new Map(
+      rankings.map((r) => [
+        r.rosterId,
+        {
+          teamName: r.teamName,
+          owner: r.owner,
+          championship: r.championship,
+          runnerUp: r.runnerUp,
+          lastPlace: r.lastPlace,
+        },
+      ]),
+    ),
+  );
+
+  return ranked.map((team) => ({
+    ...team,
+    weeklyProgression: progression.flatMap((p) => {
+      const entry = p.teams.find((t) => t.rosterId === team.rosterId);
+      return entry ? [{ week: p.week, rank: entry.rank }] : [];
+    }),
+  }));
 };
 
 export default function PowerRankingsPage() {
@@ -68,17 +102,16 @@ export default function PowerRankingsPage() {
     useState<DashboardLeagueStatus | null>(null);
   const [selectedWeek, setSelectedWeek] = useState<number>(1);
   const [teams, setTeams] = useState<RankedTeam[]>([]);
+  const [playoffTeams, setPlayoffTeams] = useState<number>(0);
   const [view, setView] = useState<"season" | "playoff">("season");
   const [selectedTeamId, setSelectedTeamId] = useState<number | null>(null);
   const [drawOpen, setDrawOpen] = useState(false);
 
-  
   const dataRequestsRef = useRef(
-    new Map<string, Promise<ApiResult<PowerRankingViewModel[]>>>(),
+    new Map<string, Promise<ApiResult<RankingsPayload>>>(),
   );
-  const statusActiveRef = useRef(true); 
+  const statusActiveRef = useRef(true);
   const rankingsActiveRef = useRef(true);
-
 
   const loading = loadingStatus || loadingData;
 
@@ -114,7 +147,7 @@ export default function PowerRankingsPage() {
     };
 
     void fetchStatus().catch((requestError: unknown) => {
-       if (!statusActiveRef.current) return;
+      if (!statusActiveRef.current) return;
       setError(
         requestError instanceof Error
           ? requestError.message
@@ -144,21 +177,30 @@ export default function PowerRankingsPage() {
       const existing = requests.get(key);
 
       if (existing) {
-        const [requestError, rankings] = await existing;
-        if (!rankingsActiveRef.current) return;
+        const [requestError, payload] = await existing;
+        if (
+          !rankingsActiveRef.current ||
+          key !== `${selectedLeague.id}:${selectedWeek}:power`
+        )
+          return;
         if (requestError) {
           setError(requestError.message);
           setTeams([]);
-        } else if (rankings && rankings.length > 0) {
-          setTeams(toRankedTeams(rankings));
+          setPlayoffTeams(0);
+        } else if (payload && payload.rankings.length > 0) {
+          setTeams(toRankedTeams(payload.rankings));
+          setPlayoffTeams(payload.playoffTeams);
         } else {
           setTeams([]);
+          setPlayoffTeams(0);
         }
         setLoadingData(false);
         return;
       }
 
-      const request = (async (): Promise<ApiResult<PowerRankingViewModel[]>> => {
+      const request = (async (): Promise<
+        ApiResult<RankingsPayload>
+      > => {
         const [err, result] = await getSleeperPowerRankingsSeasonData(
           selectedLeague.id,
           selectedWeek,
@@ -174,7 +216,10 @@ export default function PowerRankingsPage() {
             : league && "finalPowerRankings" in league
               ? league.finalPowerRankings
               : [];
-        return [null, rankings];
+        return [
+          null,
+          { rankings, playoffTeams: league?.playoffTeams ?? 0 },
+        ];
       })();
 
       if (requests.size >= 10) {
@@ -183,16 +228,24 @@ export default function PowerRankingsPage() {
       }
       requests.set(key, request);
 
-      const [requestError, rankings] = await request;
-      if (!rankingsActiveRef.current) return;
+      const [requestError, payload] = await request;
+      // BOTH checks now: active flag AND verify request key matches current selection
+      if (
+        !rankingsActiveRef.current ||
+        key !== `${selectedLeague.id}:${selectedWeek}:power`
+      )
+        return;
 
       if (requestError) {
         setError(requestError.message);
         setTeams([]);
-      } else if (rankings && rankings.length > 0) {
-        setTeams(toRankedTeams(rankings));
+        setPlayoffTeams(0);
+      } else if (payload && payload.rankings.length > 0) {
+        setTeams(toRankedTeams(payload.rankings));
+        setPlayoffTeams(payload.playoffTeams);
       } else {
         setTeams([]);
+        setPlayoffTeams(0);
       }
       setLoadingData(false);
     };
@@ -249,7 +302,7 @@ export default function PowerRankingsPage() {
 
   const selectedTeam = teams.find((t) => t.rosterId === selectedTeamId) || null;
   const displayedTeams =
-    view === "playoff" ? seedForPlayoffs(teams, PLAYOFF_SEEDS) : teams;
+    view === "playoff" ? seedForPlayoffs(teams, playoffTeams) : teams;
 
   return (
     <Protected>
@@ -265,8 +318,7 @@ export default function PowerRankingsPage() {
             loading={loading}
             leagueMetaData={leagueMetaData}
           />
-        }
-      >
+        }>
         <ErrorBoundary title="Power rankings failed to load">
           {loading ? (
             <div className="flex flex-col items-center justify-center gap-4 py-24">
@@ -278,8 +330,7 @@ export default function PowerRankingsPage() {
           ) : error ? (
             <div
               role="alert"
-              className="rounded-xl border border-red-200 bg-red-50 p-6 text-red-800"
-            >
+              className="rounded-xl border border-red-200 bg-red-50 p-6 text-red-800">
               <h3 className="font-bold">Unable to load power rankings</h3>
               <p className="text-sm opacity-80">{error}</p>
             </div>
@@ -313,7 +364,10 @@ export default function PowerRankingsPage() {
                     badge bonuses)
                   </p>
                 </div>
-                <ViewToggle view={view} onViewChange={setView} />
+                <ViewToggle
+                  view={view}
+                  onViewChange={setView}
+                />
               </div>
 
               <div className="rounded-2xl border border-border bg-background p-6">
@@ -323,7 +377,7 @@ export default function PowerRankingsPage() {
                 <StandingsTable
                   teams={displayedTeams}
                   onRowClick={handleRowClick}
-                  playoffSeeds={view === "playoff" ? PLAYOFF_SEEDS : undefined}
+                  playoffSeeds={view === "playoff" ? playoffTeams : undefined}
                 />
               </div>
 

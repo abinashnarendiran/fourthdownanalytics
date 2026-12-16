@@ -50,14 +50,25 @@ export interface PowerRankingDTO {
   rank: number;
   trend: string;
   rankChange: number;
+  weeklyScores: WeeklyScoreDTO[];
+}
+
+export interface WeeklyScoreDTO {
+  week: number;
+  starterPoints: number;
+  wins: number;
+  losses: number;
+  ties: number;
 }
 
 export interface CompleteSeasonDTO {
   finalPowerRankings: PowerRankingDTO[];
+  playoffTeams: number;
 }
 
 export interface InSeasonDTO {
   powerRankings: PowerRankingDTO[];
+  playoffTeams: number;
 }
 
 export interface PreDraftSeasonDTO {

@@ -125,13 +125,13 @@ export function normalizeScore(value: number, leagueMax: number): number {
 }
 
 /**
- * Compute all-play win percentage.
- * Assumes each week, team plays every other team once.
- * Returns 0 if no completed matchups.
+ * Compare a team's weekly scores against every other team's score for the
+ * same week. Returns 0 if there are no completed matchups.
  */
 export function computeAllPlayWinPercentage(
   teamWeeklyScores: WeeklyTeamScore[],
   allTeamsWeeklyScores: Map<number, WeeklyTeamScore[]>,
+  rosterId: number,
 ): {
   wins: number;
   losses: number;
@@ -143,8 +143,9 @@ export function computeAllPlayWinPercentage(
   let totalTies = 0;
 
   teamWeeklyScores.forEach(({ week, starterPoints }) => {
-    const oppositionScores = Array.from(allTeamsWeeklyScores.values())
-      .map((scores) => scores.find((s) => s.week === week))
+    const oppositionScores = Array.from(allTeamsWeeklyScores.entries())
+      .filter(([id]) => id !== rosterId)
+      .map(([, scores]) => scores.find((s) => s.week === week))
       .filter(
         (score): score is WeeklyTeamScore =>
           score !== undefined && score.starterPoints >= 0,
@@ -170,6 +171,30 @@ export function computeAllPlayWinPercentage(
     ties: totalTies,
     percentage: Math.max(0, Math.min(100, percentage)),
   };
+}
+
+/**
+ * Points awarded per win in the league Power Score.
+ */
+const WIN_POINTS = 5;
+
+const NO_BADGES = { championship: false, runnerUp: false, lastPlace: false };
+
+/**
+ * League Power Score: total points + 5 per win, plus badge bonuses
+ * (+50 championship, +20 runner-up, -30 last place).
+ * Must match the server's computePowerRankings.
+ */
+export function computeLeaguePowerScore(
+  totalPoints: number,
+  wins: number,
+  badges: { championship: boolean; runnerUp: boolean; lastPlace: boolean },
+): number {
+  let score = totalPoints + wins * WIN_POINTS;
+  if (badges.championship) score += 50;
+  if (badges.runnerUp) score += 20;
+  if (badges.lastPlace) score -= 30;
+  return score;
 }
 
 /**
@@ -265,6 +290,7 @@ export function computeRankProgression(
   const sortedWeeks = Array.from(completedWeeks).sort((a, b) => a - b);
   if (sortedWeeks.length === 0) return [];
 
+  const lastWeek = sortedWeeks[sortedWeeks.length - 1];
   const progressions: RankProgression[] = [];
 
   sortedWeeks.forEach((upToWeek) => {
@@ -272,46 +298,37 @@ export function computeRankProgression(
       const weekly = (allTeamsWeeklyScores.get(rosterId) || []).filter(
         (w) => w.week <= upToWeek,
       );
-      const pointsByWeek = weekly.map((w) => w.starterPoints);
-      const wma = computeWMA(pointsByWeek);
-
-      const maxWMA = Math.max(
-        ...Array.from(allTeamsWeeklyScores.values())
-          .flatMap((scores) =>
-            scores
-              .filter((s) => s.week <= upToWeek)
-              .map((s) => s.starterPoints),
-          )
-          .reduce((acc, points) => {
-            acc.push(points);
-            return acc;
-          }, [] as number[]),
-        1,
-      );
-
-      const normalizedWMA = normalizeScore(wma, maxWMA);
+      const totalPoints = weekly.reduce((sum, w) => sum + w.starterPoints, 0);
+      const wins = weekly.reduce((sum, w) => sum + w.wins, 0);
+      const losses = weekly.reduce((sum, w) => sum + w.losses, 0);
+      const ties = weekly.reduce((sum, w) => sum + w.ties, 0);
 
       const allPlayRecord = computeAllPlayWinPercentage(
         weekly,
         allTeamsWeeklyScores,
-      );
-
-      const powerScore = computePowerScore(
-        normalizedWMA,
-        allPlayRecord.percentage,
+        rosterId,
       );
 
       const metadata = teamMetadata.get(rosterId);
+      // Badges are earned at season end, so they only count in the final week.
+      const badges =
+        upToWeek === lastWeek
+          ? {
+              championship: metadata?.championship ?? false,
+              runnerUp: metadata?.runnerUp ?? false,
+              lastPlace: metadata?.lastPlace ?? false,
+            }
+          : NO_BADGES;
 
       return {
         rosterId,
         teamName: metadata?.teamName || `Team ${rosterId}`,
         owner: metadata?.owner || "Unknown",
-        actualWins: 0,
-        actualLosses: 0,
-        actualTies: 0,
-        pointsFor: pointsByWeek.reduce((sum, p) => sum + p, 0),
-        powerScore,
+        actualWins: wins,
+        actualLosses: losses,
+        actualTies: ties,
+        pointsFor: totalPoints,
+        powerScore: computeLeaguePowerScore(totalPoints, wins, badges),
         rank: 0,
         allPlayWins: allPlayRecord.wins,
         allPlayLosses: allPlayRecord.losses,

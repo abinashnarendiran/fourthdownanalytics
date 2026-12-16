@@ -187,6 +187,7 @@ describe("Power rankings page", () => {
   it("shows the same teams in season view and reorders them by record in playoff view", async () => {
     mockPowerRankingsApi({
       league: {
+        playoffTeams: 2,
         powerRankings: [
           makeRanking({ rosterId: 1, teamName: "Points Kings", powerScore: 500, totalPoints: 2000, actualWins: 2, expectedWins: 4 }),
           makeRanking({ rosterId: 2, teamName: "Record Holders", powerScore: 100, totalPoints: 900, actualWins: 6, expectedWins: 1 }),
@@ -208,6 +209,27 @@ describe("Power rankings page", () => {
 
     await user.click(screen.getByRole("button", { name: "Season Rankings" }));
     expect(within(tableRows()[0]).getByText("Points Kings")).toBeInTheDocument();
+  });
+
+  it("marks only the league's configured number of playoff seeds", async () => {
+    mockPowerRankingsApi({
+      league: {
+        playoffTeams: 1,
+        powerRankings: [
+          makeRanking({ rosterId: 1, teamName: "Top Seed", powerScore: 500, totalPoints: 2000, actualWins: 5, expectedWins: 4 }),
+          makeRanking({ rosterId: 2, teamName: "Bubble Team", powerScore: 100, totalPoints: 900, actualWins: 1, expectedWins: 1 }),
+        ],
+      },
+    });
+    const user = userEvent.setup();
+
+    renderWithProviders(<PowerRankingsPage />);
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: "Playoff Seeding" }));
+
+    const seededRows = tableRows().filter((row) => within(row).queryByText("Playoffs"));
+    expect(seededRows).toHaveLength(1);
+    expect(within(seededRows[0]).getByText("Top Seed")).toBeInTheDocument();
   });
 
   it("opens the quick-view drawer for a team and closes it with Escape", async () => {

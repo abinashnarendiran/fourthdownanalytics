@@ -80,6 +80,42 @@ test("Power Rankings do not award wins for tied scores", () => {
   );
 });
 
+test("Power Rankings record per-week starter points and results, skipping unplayed matchups", () => {
+  const result = computePowerRankings(
+    [{ rosterId: 1 }, { rosterId: 2 }],
+    [],
+    {
+      1: [
+        { rosterId: 1, points: 100, opponent_points: 90 },
+        { rosterId: 2, points: 90, opponent_points: 100 },
+      ],
+      2: [
+        { rosterId: 1, points: 80, opponent_points: 80 },
+        { rosterId: 2, points: 80, opponent_points: 80 },
+      ],
+      3: [
+        { rosterId: 1, points: 0, opponent_points: 0 },
+        { rosterId: 2, points: 0, opponent_points: 0 },
+      ],
+    },
+    { playoffWeekStart: 4, playoffTeams: 0, playoffRoundType: 0 },
+    [],
+    [],
+    3,
+  );
+
+  assert.equal(result.error, null);
+  const byId = Object.fromEntries(result.data.map((t) => [t.rosterId, t]));
+  assert.deepEqual(byId[1].weeklyScores, [
+    { week: 1, starterPoints: 100, wins: 1, losses: 0, ties: 0 },
+    { week: 2, starterPoints: 80, wins: 0, losses: 0, ties: 1 },
+  ]);
+  assert.deepEqual(byId[2].weeklyScores, [
+    { week: 1, starterPoints: 90, wins: 0, losses: 1, ties: 0 },
+    { week: 2, starterPoints: 80, wins: 0, losses: 0, ties: 1 },
+  ]);
+});
+
 test("Power Rankings return an empty result for an empty league", () => {
   const result = computePowerRankings(
     [],

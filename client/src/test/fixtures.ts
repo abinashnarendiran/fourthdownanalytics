@@ -46,6 +46,7 @@ export const makeRanking = (
   rank: 1,
   trend: "up",
   rankChange: 2,
+  weeklyScores: [],
   ...overrides,
 });
 

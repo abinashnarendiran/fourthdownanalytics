@@ -492,5 +492,29 @@ describe("calc.ts", () => {
       const [week1] = computeRankProgression([1, 2], scores, meta);
       expect(week1.teams.map((t) => t.rank).sort()).toEqual([1, 2]);
     });
+
+    it("ranks by points plus 5 per win, applying badge bonuses only in the final week", () => {
+      const champMeta = new Map([
+        [1, { teamName: "Leaders", owner: "a", championship: false, runnerUp: false, lastPlace: false }],
+        [2, { teamName: "Chasers", owner: "b", championship: true, runnerUp: false, lastPlace: false }],
+      ]);
+      const scores = new Map<number, WeeklyTeamScore[]>([
+        [1, [
+          { week: 1, starterPoints: 100, wins: 1, losses: 0, ties: 0 },
+          { week: 2, starterPoints: 80, wins: 0, losses: 0, ties: 1 },
+        ]],
+        [2, [
+          { week: 1, starterPoints: 90, wins: 0, losses: 1, ties: 0 },
+          { week: 2, starterPoints: 80, wins: 0, losses: 0, ties: 1 },
+        ]],
+      ]);
+      const [week1, week2] = computeRankProgression([1, 2], scores, champMeta);
+      // Week 1 has no badges: team 1 = 100 + 5 = 105, team 2 = 90.
+      expect(week1.teams.find((t) => t.rosterId === 1)?.rank).toBe(1);
+      expect(week1.teams.find((t) => t.rosterId === 2)?.rank).toBe(2);
+      // Final week: team 1 = 180 + 5 = 185, team 2 = 170 + 50 (championship) = 220.
+      expect(week2.teams.find((t) => t.rosterId === 2)?.rank).toBe(1);
+      expect(week2.teams.find((t) => t.rosterId === 1)?.rank).toBe(2);
+    });
   });
 });

@@ -51,9 +51,17 @@ const computePowerRankings = (
         const oppPoints = m.opponent_points || 0;
 
         team.points += points;
-        team.weeklyScores.push(points);
-
         if (points > oppPoints) team.wins += 1;
+
+        // Unplayed matchups report 0-0 until scored; leave them out of the weekly history.
+        if (points === 0 && oppPoints === 0) return;
+        team.weeklyScores.push({
+          week: weekNum,
+          starterPoints: points,
+          wins: points > oppPoints ? 1 : 0,
+          losses: points < oppPoints ? 1 : 0,
+          ties: points === oppPoints ? 1 : 0,
+        });
       });
     });
 
@@ -92,6 +100,7 @@ const computePowerRankings = (
         runnerUp: t.runnerUps === 1,
         lastPlace: t.lastPlace,
         powerScore: Number(powerScore.toFixed(2)),
+        weeklyScores: t.weeklyScores,
       };
     });
 
