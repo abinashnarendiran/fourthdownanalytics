@@ -40,12 +40,12 @@ export const Dashboard = () => {
   const handleGetLeagues = (data: FantasyLeague[]) => setLeagues(data);
 
   const handleSelectLeague = async (league: FantasyLeague) => {
-    setSelectedWeek(1);
     setSeasonData(null);
     setSelectedLeague(league);
+    setSelectedWeek(1);
     setLoading(true);
     try {
-      await fetchLeagueData(league.id, 1);
+      await fetchLeagueData(league.id, 1, true);
     } finally {
       setLoading(false);
     }
@@ -64,7 +64,7 @@ export const Dashboard = () => {
         setLoading(true);
         setSelectedLeague(latestLeague);
         try {
-          await fetchLeagueData(latestLeague.id, selectedWeek);
+          await fetchLeagueData(latestLeague.id, 1, true);
           setDataFound(true);
         } finally {
           setLoading(false);
@@ -74,7 +74,11 @@ export const Dashboard = () => {
     fetchLatestLeague();
   }, [leagues, dataFound]);
 
-  const fetchLeagueData = async (id: string, selectedWeek: number) => {
+  const fetchLeagueData = async (
+    id: string,
+    requestedWeek: number,
+    useCurrentWeek = false,
+  ) => {
     try {
       setError("");
       const sleeperStatus = await getSleeperLeagueStatus(id);
@@ -86,8 +90,12 @@ export const Dashboard = () => {
         return;
       }
 
-      setLeagueMetaData(sleeperStatus[1]);
-      const data = await getSleeperPowerRankingsSeasonData(id, selectedWeek);
+      const status = sleeperStatus[1];
+      setLeagueMetaData(status);
+      const seasonWeek =
+        useCurrentWeek ? status.currentWeek ?? 1 : requestedWeek;
+      setSelectedWeek(seasonWeek);
+      const data = await getSleeperPowerRankingsSeasonData(id, seasonWeek);
       if (data[0] === null) {
         setSeasonData(data[1].league);
       } else {
@@ -110,7 +118,7 @@ export const Dashboard = () => {
     setLoading(true);
     const selectedLeagueDataId = selectedLeague?.id || "";
     try {
-      await fetchLeagueData(selectedLeagueDataId, week);
+      await fetchLeagueData(selectedLeagueDataId, week, false);
     } finally {
       setLoading(false);
     }
@@ -127,7 +135,8 @@ export const Dashboard = () => {
         />
       </div>
 
-      {leagueMetaData?.leagueStatus === LEAGUE_STATUS.inSeason.value && (
+      {(leagueMetaData?.leagueStatus === LEAGUE_STATUS.inSeason.value ||
+        leagueMetaData?.leagueStatus === LEAGUE_STATUS.postSeason.value) && (
         <div className="flex flex-col">
           <CurrentWeekSelector
             currentWeek={selectedWeek}
@@ -184,6 +193,11 @@ export const Dashboard = () => {
 
                     {leagueMetaData.leagueStatus ===
                       LEAGUE_STATUS.inSeason.value &&
+                      "powerRankings" in seasonData && (
+                        <InSeason seasonData={seasonData} />
+                      )}
+                    {leagueMetaData.leagueStatus ===
+                      LEAGUE_STATUS.postSeason.value &&
                       "powerRankings" in seasonData && (
                         <InSeason seasonData={seasonData} />
                       )}

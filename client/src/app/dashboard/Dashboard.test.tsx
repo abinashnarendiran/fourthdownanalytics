@@ -18,7 +18,7 @@ const inSeasonRankings = [
 
 interface DashboardApiOptions {
   leagues?: unknown[];
-  status?: Record<string, unknown>;
+  status?: Record<string, unknown> | ((leagueId: string) => Record<string, unknown>);
   statusError?: string;
   league?: unknown;
   onPowerRankings?: (body: { id: string; week: number }) => void;
@@ -35,10 +35,10 @@ function mockDashboardApi({
 }: DashboardApiOptions = {}) {
   server.use(
     http.get(apiUrl("leagues/getUserLeagues"), () => HttpResponse.json({ leagues })),
-    http.get(apiUrl("sleeper/getSleeperLeagueStatus/:id"), () =>
+    http.get(apiUrl("sleeper/getSleeperLeagueStatus/:id"), ({ params }) =>
       statusError
         ? HttpResponse.json({ message: statusError }, { status: 500 })
-        : HttpResponse.json(status),
+        : HttpResponse.json(typeof status === "function" ? status(String(params.id)) : status),
     ),
     http.post(apiUrl("sleeper/getSleeperPowerRankingsSeasonData"), async ({ request }) => {
       const body = (await request.json()) as { id: string; week: number };
@@ -71,11 +71,15 @@ describe("Dashboard page", () => {
   });
 
   it("auto-selects the most recent league and renders its power rankings sorted by rank", async () => {
-    mockDashboardApi();
+    const onPowerRankings = vi.fn();
+    mockDashboardApi({ onPowerRankings });
 
     renderWithProviders(<Dashboard />);
 
     expect(await screen.findByText("Season Performance")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(onPowerRankings).toHaveBeenCalledWith({ id: "db-1", week: 5 }),
+    );
     const names = screen.getAllByText(/Top Dogs|Second Place Hustle/).map((el) => el.textContent);
     expect(names).toEqual(["Top Dogs", "Second Place Hustle"]);
     expect(screen.getByText("Power Score: 92.5")).toBeInTheDocument();
@@ -110,6 +114,68 @@ describe("Dashboard page", () => {
       expect(onPowerRankings).toHaveBeenLastCalledWith({ id: "db-1", week: 3 }),
     );
     expect(await screen.findByText("Season Performance")).toBeInTheDocument();
+  });
+
+  it("uses each league's current week and falls back to week 1 when switching leagues", async () => {
+    const secondLeague = makeLeague({
+      id: "db-2",
+      leagueId: "sl-2",
+      leagueName: "Second Dynasty",
+      seasonYear: 2025,
+    });
+    const onPowerRankings = vi.fn();
+    mockDashboardApi({
+      leagues: [secondLeague, league],
+      status: (leagueId) =>
+        leagueId === "db-1"
+          ? {
+              seasonYear: 2024,
+              currentWeek: null,
+              leagueStatus: "in_season",
+              seasonFinished: false,
+            }
+          : {
+              seasonYear: 2025,
+              currentWeek: 17,
+              leagueStatus: "in_season",
+              seasonFinished: false,
+            },
+      onPowerRankings,
+    });
+    const user = userEvent.setup();
+
+    renderWithProviders(<Dashboard />);
+    await screen.findByText("Season Performance");
+    await waitFor(() =>
+      expect(onPowerRankings).toHaveBeenCalledWith({ id: "db-2", week: 17 }),
+    );
+
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Select League" }),
+      "sl-1",
+    );
+
+    await waitFor(() =>
+      expect(onPowerRankings).toHaveBeenLastCalledWith({ id: "db-1", week: 1 }),
+    );
+    expect(screen.getByRole("combobox", { name: "Select Week" })).toHaveValue("1");
+  });
+
+  it("renders active-season data for a post-season league", async () => {
+    mockDashboardApi({
+      status: {
+        seasonYear: 2024,
+        currentWeek: 17,
+        leagueStatus: "post_season",
+        seasonFinished: false,
+      },
+    });
+
+    renderWithProviders(<Dashboard />);
+
+    expect(await screen.findByText("Top Dogs")).toBeInTheDocument();
+    expect(screen.getByText("Post-Season")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Select Week" })).toBeInTheDocument();
   });
 
   it("renders the complete-season view for a finished league", async () => {

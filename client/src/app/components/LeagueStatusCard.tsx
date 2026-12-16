@@ -26,6 +26,7 @@ export const LeagueStatusCard: React.FC<LeagueStatusCardProps> = ({
     pre_draft: "bg-pre_draft",
     drafting: "bg-drafting",
     in_season: "bg-in_season",
+    post_season: "bg-post_season",
     complete: "bg-complete",
   };
 

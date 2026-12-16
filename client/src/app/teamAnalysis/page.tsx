@@ -165,7 +165,7 @@ export default function TeamAnalysis() {
         setLoadingAnalysis(false);
       } else {
         setLeagueMetaData(status);
-        if (status.currentWeek !== null) setSelectedWeek(status.currentWeek);
+        setSelectedWeek(status.currentWeek ?? 1);
         if (status.leagueStatus === LEAGUE_STATUS.preDraft.value) {
           setLoadingAnalysis(false);
         }
