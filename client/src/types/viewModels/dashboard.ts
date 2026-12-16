@@ -21,14 +21,25 @@ export interface PowerRankingViewModel {
   rank: number;
   trend: string;
   rankChange: number;
+  weeklyScores: WeeklyScoreViewModel[];
+}
+
+export interface WeeklyScoreViewModel {
+  week: number;
+  starterPoints: number;
+  wins: number;
+  losses: number;
+  ties: number;
 }
 
 export interface CompleteSeasonViewModel {
   finalPowerRankings: PowerRankingViewModel[];
+  playoffTeams: number;
 }
 
 export interface InSeasonViewModel {
   powerRankings: PowerRankingViewModel[];
+  playoffTeams: number;
 }
 
 export interface PreDraftSeasonViewModel {

@@ -51,11 +51,13 @@ const mapSeasonData = (
   if ("finalPowerRankings" in league) {
     const completeSeason: CompleteSeasonViewModel = {
       finalPowerRankings: mapRankings(league.finalPowerRankings),
+      playoffTeams: league.playoffTeams,
     };
     mappedLeague = completeSeason;
   } else if ("powerRankings" in league) {
     const inSeason: InSeasonViewModel = {
       powerRankings: mapRankings(league.powerRankings),
+      playoffTeams: league.playoffTeams,
     };
     mappedLeague = inSeason;
   } else {
