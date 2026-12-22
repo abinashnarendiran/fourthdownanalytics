@@ -11,6 +11,141 @@ const sleeperService = require("../services/sleeper");
 const { regularSeasonWeeks } = require("../constants/nflState");
 const { success, failure } = require("../util/result");
 
+const BULK_WRITE_CHUNK_SIZE = 500;
+const SYNC_CONCURRENCY = 5;
+const RETRY_DELAY_MS = 250;
+
+const normalizeSeason = (season) => {
+  const normalized = Number.parseInt(season, 10);
+  return Number.isInteger(normalized) ? normalized : null;
+};
+
+const normalizeWeek = (week) => {
+  const normalized = Number.parseInt(week, 10);
+  return Number.isInteger(normalized) ? normalized : null;
+};
+
+const normalizeComparableJson = (value) => {
+  if (Array.isArray(value)) {
+    return value.map(normalizeComparableJson);
+  }
+  if (value && typeof value === "object") {
+    return Object.keys(value)
+      .sort()
+      .reduce(
+        (normalized, key) => ({
+          ...normalized,
+          [key]: normalizeComparableJson(value[key]),
+        }),
+        {},
+      );
+  }
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed !== "" && /^-?\d+(?:\.\d+)?$/.test(trimmed)) {
+      const number = Number(trimmed);
+      if (Number.isFinite(number)) return number;
+    }
+  }
+  return value;
+};
+
+const stableJson = (value) =>
+  JSON.stringify(normalizeComparableJson(value ?? null));
+
+const chunk = (values, size) => {
+  const chunks = [];
+  for (let index = 0; index < values.length; index += size) {
+    chunks.push(values.slice(index, index + size));
+  }
+  return chunks;
+};
+
+const mapWithConcurrency = async (items, concurrency, worker) => {
+  const results = [];
+  let nextIndex = 0;
+
+  const runNext = async () => {
+    const index = nextIndex;
+    if (index >= items.length) return;
+    nextIndex += 1;
+    results[index] = await worker(items[index], index);
+    await runNext();
+  };
+
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, items.length) }, () =>
+      runNext(),
+    ),
+  );
+  return results;
+};
+
+const isTransientSleeperError = (error) =>
+  error &&
+  (error.status === 429 ||
+    error.status === 502 ||
+    error.status === 408 ||
+    /429|502|408|timeout|timed out|ETIMEDOUT|ECONNABORTED/i.test(
+      `${error.code || ""} ${error.message || ""}`,
+    ));
+
+const sleep = (milliseconds) =>
+  new Promise((resolve) => {
+    setTimeout(resolve, milliseconds);
+  });
+
+const callSleeperWithRetry = async (request, taskIndex) => {
+  const result = await request();
+  if (!result.error || !isTransientSleeperError(result.error)) return result;
+
+  await sleep(RETRY_DELAY_MS + 50 * (taskIndex % SYNC_CONCURRENCY));
+  return request();
+};
+
+const normalizePayloadByWeek = (payload, maxWeek) => {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return new Map();
+  }
+
+  const byWeek = new Map();
+  Object.entries(payload).forEach(([payloadWeek, weekData]) => {
+    if (!weekData || typeof weekData !== "object") return;
+    const week = normalizeWeek(
+      weekData.week === undefined ? payloadWeek : weekData.week,
+    );
+    if (week === null || week < 1 || week > maxWeek) return;
+    byWeek.set(week, weekData);
+  });
+  return byWeek;
+};
+
+const buildExistingMap = (rows) =>
+  new Map(
+    rows.flatMap((row) => {
+      const week = normalizeWeek(row.week);
+      return week === null ? [] : [[`${row.playerId}:${week}`, row]];
+    }),
+  );
+
+const hasCompleteHistoricalCoverage = (
+  playerIds,
+  maxWeek,
+  existingStats,
+  existingProjections,
+) => {
+  if (playerIds.length === 0 || maxWeek < 1) return true;
+  return playerIds.every((playerId) =>
+    Array.from({ length: maxWeek }, (_, index) => index + 1).every((week) => {
+      const key = `${playerId}:${week}`;
+      return existingStats.has(key) && existingProjections.has(key);
+    }),
+  );
+};
+
 /**
  * Determine which seasons to sync (historical + current)
  * @param {number} yearsBack - number of historical seasons
@@ -24,100 +159,240 @@ const { success, failure } = require("../util/result");
 const syncPlayerWeekStats = async (seasons) => {
   try {
     const players = await Players.findAll({
+      attributes: ["playerId", "sleeperPlayerId"],
       where: { sleeperPlayerId: { [Op.ne]: null } },
+      raw: true,
     });
 
     // Get current NFL state to determine current week
     const nflStateResult = await sleeperService.getNFLState();
     if (nflStateResult.error) return nflStateResult;
     const nflState = nflStateResult.data;
-    const currentSeason = nflState?.season;
-    const currentWeek = nflState?.week;
+    const currentSeason = normalizeSeason(nflState?.season);
+    const currentWeek = normalizeWeek(nflState?.week);
     const syncErrors = [];
+    const normalizedSeasons = seasons
+      .map(normalizeSeason)
+      .filter((season) => season !== null);
+    const playerIds = players.map((player) => player.playerId);
+    const historicalSeasonsToSkip = new Set();
 
     await Promise.all(
-      seasons.map(async (season) => {
-        // eslint-disable-next-line no-restricted-syntax
-        for (const player of players) {
-          // Determine max week
-          const maxWeek =
-            season === currentSeason && nflState.season_type === "regular"
-              ? currentWeek
-              : regularSeasonWeeks;
-
-          /**
-           * 1️⃣ Fetch weekly ACTUAL stats
-           */
-          const weeklyStatsResult =
-            await sleeperService.getSleeperPlayerRegularSeasonStats(
-              player.sleeperPlayerId,
+      normalizedSeasons.map(async (season) => {
+        if (season === currentSeason) return;
+        const maxWeek = regularSeasonWeeks;
+        const [historicalStats, historicalProjections] = await Promise.all([
+          PlayerWeekStats.findAll({
+            attributes: ["playerId", "week"],
+            where: {
+              playerId: { [Op.in]: playerIds },
               season,
-              "week",
-            );
-          if (weeklyStatsResult.error) {
-            const message = `Actual stats for player ${player.sleeperPlayerId}, season ${season}: ${weeklyStatsResult.error.message}`;
-            syncErrors.push(message);
-            console.error(message);
-          }
-          const weeklyStats = weeklyStatsResult.data;
-
-          if (weeklyStats) {
-            // eslint-disable-next-line no-restricted-syntax
-            for (const weekData of Object.values(weeklyStats)) {
-              // eslint-disable-next-line no-continue
-              if (!weekData) continue;
-              // eslint-disable-next-line no-continue
-              if (parseInt(weekData.week, 10) > maxWeek) continue;
-
-              await PlayerWeekStats.upsert({
-                playerId: player.playerId,
-                season,
-                week: weekData.week,
-                stats: weekData.stats,
-                source: "sleeper",
-              });
-            }
-          }
-
-          /**
-           * 2️⃣ Fetch weekly PROJECTIONS
-           */
-          const projectedStatsResult =
-            await sleeperService.getSleeperPlayerProjectedRegularSeasonStats(
-              player.sleeperPlayerId,
+              source: "sleeper",
+              week: { [Op.between]: [1, maxWeek] },
+            },
+            raw: true,
+          }),
+          PlayerWeekProjections.findAll({
+            attributes: ["playerId", "week"],
+            where: {
+              playerId: { [Op.in]: playerIds },
               season,
-              "week",
-            );
-          if (projectedStatsResult.error) {
-            const message = `Projected stats for player ${player.sleeperPlayerId}, season ${season}: ${projectedStatsResult.error.message}`;
-            syncErrors.push(message);
-            console.error(message);
-          }
-          const projectedStats = projectedStatsResult.data;
+              source: "sleeper",
+              week: { [Op.between]: [1, maxWeek] },
+            },
+            raw: true,
+          }),
+        ]);
 
-          if (projectedStats) {
-            // eslint-disable-next-line no-restricted-syntax
-            for (const weekData of Object.values(projectedStats)) {
-              // eslint-disable-next-line no-continue
-              if (!weekData) continue;
-
-              await PlayerWeekProjections.upsert({
-                playerId: player.playerId,
-                season,
-                week: weekData.week,
-                projections: weekData.stats,
-                source: "sleeper",
-              });
-            }
-          }
-
-          // 🧠 Optional: be nice to Sleeper API
-          // eslint-disable-next-line no-promise-executor-return
-          await new Promise((r) => setTimeout(r, 150));
+        if (
+          hasCompleteHistoricalCoverage(
+            playerIds,
+            maxWeek,
+            buildExistingMap(historicalStats),
+            buildExistingMap(historicalProjections),
+          )
+        ) {
+          historicalSeasonsToSkip.add(season);
         }
       }),
     );
-    return success({ syncedSeasons: seasons, errors: syncErrors });
+
+    const tasks = normalizedSeasons.flatMap((season) =>
+      players.map((player) => ({ player, season })),
+    );
+    const resultCounts = {
+      fetchedPlayerSeasonCount: 0,
+      skippedPlayerSeasonCount: 0,
+      changedStatWeekCount: 0,
+      changedProjectionWeekCount: 0,
+    };
+    const changedStats = [];
+    const changedProjections = [];
+
+    await mapWithConcurrency(
+      tasks,
+      SYNC_CONCURRENCY,
+      async (task, taskIndex) => {
+        const { player, season } = task;
+        const maxWeek =
+          season === currentSeason && nflState.season_type === "regular"
+            ? currentWeek || 1
+            : regularSeasonWeeks;
+
+        if (historicalSeasonsToSkip.has(season)) {
+          resultCounts.skippedPlayerSeasonCount += 1;
+          return;
+        }
+
+        resultCounts.fetchedPlayerSeasonCount += 1;
+
+        const [existingStatsRows, existingProjectionRows] = await Promise.all([
+          PlayerWeekStats.findAll({
+            attributes: ["id", "playerId", "season", "week", "stats", "source"],
+            where: {
+              playerId: player.playerId,
+              season,
+              source: "sleeper",
+              week: { [Op.between]: [1, maxWeek] },
+            },
+            raw: true,
+          }),
+          PlayerWeekProjections.findAll({
+            attributes: [
+              "id",
+              "playerId",
+              "season",
+              "week",
+              "projections",
+              "source",
+            ],
+            where: {
+              playerId: player.playerId,
+              season,
+              source: "sleeper",
+              week: { [Op.between]: [1, maxWeek] },
+            },
+            raw: true,
+          }),
+        ]);
+        const existingStats = buildExistingMap(existingStatsRows);
+        const existingProjections = buildExistingMap(existingProjectionRows);
+
+        const weeklyStatsResult = await callSleeperWithRetry(
+          () =>
+            sleeperService.getSleeperPlayerRegularSeasonStats(
+              player.sleeperPlayerId,
+              season,
+              "week",
+            ),
+          taskIndex,
+        );
+        if (weeklyStatsResult.error) {
+          const message = `Actual stats for player ${player.sleeperPlayerId}, season ${season}: ${weeklyStatsResult.error.message}`;
+          syncErrors.push(message);
+          console.error(message);
+        }
+
+        const projectedStatsResult = await callSleeperWithRetry(
+          () =>
+            sleeperService.getSleeperPlayerProjectedRegularSeasonStats(
+              player.sleeperPlayerId,
+              season,
+              "week",
+            ),
+          taskIndex,
+        );
+        if (projectedStatsResult.error) {
+          const message = `Projected stats for player ${player.sleeperPlayerId}, season ${season}: ${projectedStatsResult.error.message}`;
+          syncErrors.push(message);
+          console.error(message);
+        }
+
+        const weeklyStats = normalizePayloadByWeek(
+          weeklyStatsResult.data,
+          maxWeek,
+        );
+        const projectedStats = normalizePayloadByWeek(
+          projectedStatsResult.data,
+          maxWeek,
+        );
+        const workerChangedStats = [];
+        const workerChangedProjections = [];
+
+        weeklyStats.forEach((weekData, week) => {
+          const key = `${player.playerId}:${week}`;
+          const existing = existingStats.get(key);
+          if (
+            existing &&
+            existing.source === "sleeper" &&
+            stableJson(existing.stats) === stableJson(weekData.stats)
+          ) {
+            return;
+          }
+          const row = {
+            ...(existing ? { id: existing.id } : {}),
+            playerId: player.playerId,
+            season,
+            week,
+            stats: weekData.stats,
+            source: "sleeper",
+          };
+          workerChangedStats.push(row);
+          changedStats.push(row);
+        });
+
+        projectedStats.forEach((weekData, week) => {
+          const key = `${player.playerId}:${week}`;
+          const existing = existingProjections.get(key);
+          if (
+            existing &&
+            existing.source === "sleeper" &&
+            stableJson(existing.projections) === stableJson(weekData.stats)
+          ) {
+            return;
+          }
+          const row = {
+            ...(existing ? { id: existing.id } : {}),
+            playerId: player.playerId,
+            season,
+            week,
+            projections: weekData.stats,
+            source: "sleeper",
+          };
+          workerChangedProjections.push(row);
+          changedProjections.push(row);
+        });
+
+        resultCounts.changedStatWeekCount += workerChangedStats.length;
+        resultCounts.changedProjectionWeekCount +=
+          workerChangedProjections.length;
+      },
+    );
+
+    await Promise.all([
+      ...chunk(changedStats, BULK_WRITE_CHUNK_SIZE).map((rows) =>
+        PlayerWeekStats.bulkCreate(rows, {
+          updateOnDuplicate: ["stats", "source", "season", "week", "playerId"],
+        }),
+      ),
+      ...chunk(changedProjections, BULK_WRITE_CHUNK_SIZE).map((rows) =>
+        PlayerWeekProjections.bulkCreate(rows, {
+          updateOnDuplicate: [
+            "projections",
+            "source",
+            "season",
+            "week",
+            "playerId",
+          ],
+        }),
+      ),
+    ]);
+
+    return success({
+      syncedSeasons: normalizedSeasons,
+      errors: syncErrors,
+      ...resultCounts,
+    });
   } catch (err) {
     console.error("PlayerWeekStats sync failed:", err);
     return failure(err, 500, "PLAYER_WEEK_STATS_SYNC_FAILED");
@@ -231,6 +506,7 @@ const scheduleSyncSleperPlayersStats = () =>
 
 // Export functions
 module.exports = {
+  syncPlayerWeekStats,
   scheduleSyncSleperPlayersStats,
   runScheduledPlayerStatsSync,
 };
