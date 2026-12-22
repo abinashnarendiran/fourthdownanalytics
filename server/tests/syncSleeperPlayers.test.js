@@ -167,6 +167,34 @@ test("fullName avoids null null and keeps projection fields", () => {
   });
 });
 
+test("Sleeper IDs are trimmed and whitespace-only IDs are skipped", async () => {
+  sleeperService.getSleeperPlayers = async () =>
+    successPlayerPayload({
+      " 4046 ": {
+        position: "QB",
+        first_name: "Trimmed",
+        last_name: "Player",
+      },
+      "   ": {
+        position: "RB",
+        first_name: "Blank",
+        last_name: "Player",
+      },
+    });
+  Players.findAll = async () => [];
+  const writes = [];
+  Players.bulkCreate = async (rows) => {
+    writes.push(...rows);
+  };
+
+  const result = await syncSleeperPlayers();
+
+  expect(result.error).toBeNull();
+  expect(result.data.syncedPlayerCount).toBe(1);
+  expect(result.data.skippedPlayerCount).toBe(1);
+  expect(writes.map((row) => row.sleeperPlayerId)).toEqual(["4046"]);
+});
+
 test("missing, array, and empty payloads fail as empty responses", async () => {
   await Promise.all(
     [null, [], {}, undefined].map(async (payload) => {

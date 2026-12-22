@@ -82,7 +82,7 @@ const normalizeMetadata = (metadata) => {
 };
 
 const normalizePlayer = (id, p) => ({
-  sleeperPlayerId: String(id),
+  sleeperPlayerId: nullableText(id),
   fantasyDataId: nullableInteger(p.fantasy_data_id),
   espnId: nullableText(p.espn_id),
   yahooId: nullableText(p.yahoo_id),
@@ -184,7 +184,8 @@ const syncSleeperPlayers = async () => {
     }
 
     let skippedPlayerCount = 0;
-    const players = Object.entries(sleeperPlayers).flatMap(([id, p]) => {
+    const playersById = new Map();
+    Object.entries(sleeperPlayers).forEach(([id, p]) => {
       if (
         !p ||
         typeof p !== "object" ||
@@ -192,10 +193,12 @@ const syncSleeperPlayers = async () => {
         !nullableText(p.position)
       ) {
         skippedPlayerCount += 1;
-        return [];
+        return;
       }
-      return [normalizePlayer(id, p)];
+      const normalized = normalizePlayer(id, p);
+      playersById.set(normalized.sleeperPlayerId, normalized);
     });
+    const players = [...playersById.values()];
 
     if (players.length === 0) {
       return success({

@@ -30,11 +30,26 @@ module.exports = (sequelize, DataTypes) =>
       },
 
       source: {
-        type: DataTypes.STRING, // e.g., 'sleeper', 'custom_model'
-        allowNull: true,
+        type: DataTypes.STRING,
+        allowNull: false,
+        defaultValue: "sleeper",
+        set(value) {
+          const normalized =
+            value === undefined || value === null
+              ? "sleeper"
+              : String(value).trim().toLowerCase() || "sleeper";
+          this.setDataValue("source", normalized);
+        },
       },
     },
     {
       timestamps: true,
+      indexes: [
+        {
+          name: "uniq_player_week_projections_source",
+          unique: true,
+          fields: ["playerId", "season", "week", "source"],
+        },
+      ],
     },
   );

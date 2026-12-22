@@ -19,6 +19,12 @@ module.exports = (sequelize, DataTypes) =>
         type: DataTypes.STRING,
         allowNull: false,
         unique: true,
+        set(value) {
+          this.setDataValue(
+            "sleeperPlayerId",
+            value === undefined || value === null ? null : String(value).trim(),
+          );
+        },
       },
       espnId: {
         type: DataTypes.STRING,

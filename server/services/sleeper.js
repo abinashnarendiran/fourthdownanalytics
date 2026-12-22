@@ -31,7 +31,10 @@ const getSleeperPlayerRegularSeasonStats = async (
     );
     return success(response.data);
   } catch (err) {
-    return failure(err, 502, "SLEEPER_STATS_REQUEST_FAILED");
+    const status = [500, 503, 504, 429, 502, 408].includes(err.response?.status)
+      ? err.response.status
+      : 502;
+    return failure(err, status, "SLEEPER_STATS_REQUEST_FAILED");
   }
 };
 
@@ -53,7 +56,10 @@ const getSleeperPlayerProjectedRegularSeasonStats = async (
     );
     return success(response.data);
   } catch (err) {
-    return failure(err, 502, "SLEEPER_PROJECTIONS_REQUEST_FAILED");
+    const status = [500, 503, 504, 429, 502, 408].includes(err.response?.status)
+      ? err.response.status
+      : 502;
+    return failure(err, status, "SLEEPER_PROJECTIONS_REQUEST_FAILED");
   }
 };
 

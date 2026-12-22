@@ -251,6 +251,8 @@ test("complete historical coverage skips both Sleeper endpoints", async () => {
     findPlayers: Players.findAll,
     findStats: PlayerWeekStats.findAll,
     findProjections: PlayerWeekProjections.findAll,
+    bulkStats: PlayerWeekStats.bulkCreate,
+    bulkProjections: PlayerWeekProjections.bulkCreate,
     getNFLState: sleeperService.getNFLState,
     getActualStats: sleeperService.getSleeperPlayerRegularSeasonStats,
     getProjectedStats:
@@ -316,6 +318,7 @@ test("projection writes stop at currentWeek and bulk writes use 500-row chunks",
   };
   const projectionChunkSizes = [];
   const statChunkSizes = [];
+  const bulkOptions = [];
 
   Players.findAll = async () =>
     Array.from({ length: 501 }, (_, index) => ({
@@ -324,11 +327,15 @@ test("projection writes stop at currentWeek and bulk writes use 500-row chunks",
     }));
   PlayerWeekStats.findAll = async () => [];
   PlayerWeekProjections.findAll = async () => [];
-  PlayerWeekStats.bulkCreate = async (rows) => {
+  PlayerWeekStats.bulkCreate = async () => {};
+  PlayerWeekProjections.bulkCreate = async () => {};
+  PlayerWeekStats.bulkCreate = async (rows, options) => {
     statChunkSizes.push(rows.length);
+    bulkOptions.push(options.updateOnDuplicate);
   };
-  PlayerWeekProjections.bulkCreate = async (rows) => {
+  PlayerWeekProjections.bulkCreate = async (rows, options) => {
     projectionChunkSizes.push(rows.length);
+    bulkOptions.push(options.updateOnDuplicate);
   };
   sleeperService.getNFLState = async () => ({
     data: { season: "2025", week: 1, season_type: "regular" },
@@ -355,6 +362,153 @@ test("projection writes stop at currentWeek and bulk writes use 500-row chunks",
     assert.equal(result.error, null);
     assert.deepEqual(statChunkSizes, [500, 1]);
     assert.deepEqual(projectionChunkSizes, [500, 1]);
+    assert(
+      bulkOptions.every((fields) =>
+        fields.every((field) => field === "stats" || field === "projections"),
+      ),
+    );
+  } finally {
+    Players.findAll = originals.findPlayers;
+    PlayerWeekStats.findAll = originals.findStats;
+    PlayerWeekProjections.findAll = originals.findProjections;
+    PlayerWeekStats.bulkCreate = originals.bulkStats;
+    PlayerWeekProjections.bulkCreate = originals.bulkProjections;
+    PlayerWeekStats.bulkCreate = originals.bulkStats;
+    PlayerWeekProjections.bulkCreate = originals.bulkProjections;
+    sleeperService.getNFLState = originals.getNFLState;
+    sleeperService.getSleeperPlayerRegularSeasonStats =
+      originals.getActualStats;
+    sleeperService.getSleeperPlayerProjectedRegularSeasonStats =
+      originals.getProjectedStats;
+  }
+});
+
+test("malformed seasons and weeks are rejected or skipped strictly", async () => {
+  const originals = {
+    findPlayers: Players.findAll,
+    findStats: PlayerWeekStats.findAll,
+    findProjections: PlayerWeekProjections.findAll,
+    bulkStats: PlayerWeekStats.bulkCreate,
+    bulkProjections: PlayerWeekProjections.bulkCreate,
+    getNFLState: sleeperService.getNFLState,
+    getActualStats: sleeperService.getSleeperPlayerRegularSeasonStats,
+    getProjectedStats:
+      sleeperService.getSleeperPlayerProjectedRegularSeasonStats,
+  };
+  Players.findAll = async () => [
+    { playerId: "player-1", sleeperPlayerId: " 4046 " },
+  ];
+  PlayerWeekStats.findAll = async () => [];
+  PlayerWeekProjections.findAll = async () => [];
+  PlayerWeekStats.bulkCreate = async () => {};
+  PlayerWeekProjections.bulkCreate = async () => {};
+  sleeperService.getNFLState = async () => ({
+    data: { season: "2025", week: 1, season_type: "regular" },
+    error: null,
+  });
+  sleeperService.getSleeperPlayerRegularSeasonStats = async () => ({
+    data: {
+      1: { week: "1", stats: { points: 10 } },
+      2: { week: "3abc", stats: { points: 30 } },
+      3: { week: "3", stats: { points: 20 } },
+    },
+    error: null,
+  });
+  sleeperService.getSleeperPlayerProjectedRegularSeasonStats = async () => ({
+    data: {},
+    error: null,
+  });
+
+  try {
+    const invalid = await syncPlayerWeekStats(["2025abc"]);
+    assert.equal(invalid.error.code, "INVALID_SYNC_SEASONS");
+
+    let receivedPlayerId;
+    sleeperService.getSleeperPlayerRegularSeasonStats = async (
+      sleeperPlayerId,
+    ) => {
+      receivedPlayerId = sleeperPlayerId;
+      return {
+        data: {
+          1: { week: "1", stats: { points: 10 } },
+          2: { week: "3abc", stats: { points: 30 } },
+          3: { week: "3", stats: { points: 20 } },
+        },
+        error: null,
+      };
+    };
+    const result = await syncPlayerWeekStats([2025, 2025]);
+    assert.equal(result.error, null);
+    assert.equal(receivedPlayerId, "4046");
+  } finally {
+    Players.findAll = originals.findPlayers;
+    PlayerWeekStats.findAll = originals.findStats;
+    PlayerWeekProjections.findAll = originals.findProjections;
+    PlayerWeekStats.bulkCreate = originals.bulkStats;
+    PlayerWeekProjections.bulkCreate = originals.bulkProjections;
+    sleeperService.getNFLState = originals.getNFLState;
+    sleeperService.getSleeperPlayerRegularSeasonStats =
+      originals.getActualStats;
+    sleeperService.getSleeperPlayerProjectedRegularSeasonStats =
+      originals.getProjectedStats;
+  }
+});
+
+test("retries 503 and ECONNRESET Sleeper failures", async () => {
+  const originals = {
+    findPlayers: Players.findAll,
+    findStats: PlayerWeekStats.findAll,
+    findProjections: PlayerWeekProjections.findAll,
+    bulkStats: PlayerWeekStats.bulkCreate,
+    bulkProjections: PlayerWeekProjections.bulkCreate,
+    getNFLState: sleeperService.getNFLState,
+    getActualStats: sleeperService.getSleeperPlayerRegularSeasonStats,
+    getProjectedStats:
+      sleeperService.getSleeperPlayerProjectedRegularSeasonStats,
+  };
+  Players.findAll = async () => [
+    { playerId: "player-1", sleeperPlayerId: "4046" },
+  ];
+  PlayerWeekStats.findAll = async () => [];
+  PlayerWeekProjections.findAll = async () => [];
+  PlayerWeekStats.bulkCreate = async () => {};
+  PlayerWeekProjections.bulkCreate = async () => {};
+  sleeperService.getNFLState = async () => ({
+    data: { season: "2025", week: 1, season_type: "regular" },
+    error: null,
+  });
+
+  try {
+    await [
+      {
+        status: 503,
+        code: "SLEEPER_STATS_REQUEST_FAILED",
+        message: "Unavailable",
+      },
+      { status: 502, code: "ECONNRESET", message: "ECONNRESET" },
+    ].reduce(async (previous, transientError) => {
+      await previous;
+      let requests = 0;
+      sleeperService.getSleeperPlayerRegularSeasonStats = async () => {
+        requests += 1;
+        if (requests === 1) {
+          return { data: null, error: transientError };
+        }
+        return {
+          data: { 1: { week: 1, stats: { points: 10 } } },
+          error: null,
+        };
+      };
+      sleeperService.getSleeperPlayerProjectedRegularSeasonStats =
+        async () => ({
+          data: {},
+          error: null,
+        });
+
+      const result = await syncPlayerWeekStats([2025]);
+      assert.equal(result.error, null);
+      assert.equal(requests, 2);
+    }, Promise.resolve());
   } finally {
     Players.findAll = originals.findPlayers;
     PlayerWeekStats.findAll = originals.findStats;

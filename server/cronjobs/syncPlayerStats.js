@@ -16,14 +16,29 @@ const SYNC_CONCURRENCY = 5;
 const RETRY_DELAY_MS = 250;
 
 const normalizeSeason = (season) => {
-  const normalized = Number.parseInt(season, 10);
-  return Number.isInteger(normalized) ? normalized : null;
+  if (typeof season === "number") {
+    return Number.isInteger(season) && season > 0 ? season : null;
+  }
+  if (typeof season !== "string") return null;
+  const trimmed = season.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const normalized = Number(trimmed);
+  return Number.isSafeInteger(normalized) && normalized > 0 ? normalized : null;
 };
 
 const normalizeWeek = (week) => {
-  const normalized = Number.parseInt(week, 10);
-  return Number.isInteger(normalized) ? normalized : null;
+  if (typeof week === "number") {
+    return Number.isInteger(week) && week > 0 ? week : null;
+  }
+  if (typeof week !== "string") return null;
+  const trimmed = week.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const normalized = Number(trimmed);
+  return Number.isSafeInteger(normalized) && normalized > 0 ? normalized : null;
 };
+
+const normalizeSleeperPlayerId = (value) =>
+  value === undefined || value === null ? null : String(value).trim() || null;
 
 const normalizeComparableJson = (value) => {
   if (Array.isArray(value)) {
@@ -86,10 +101,10 @@ const mapWithConcurrency = async (items, concurrency, worker) => {
 
 const isTransientSleeperError = (error) =>
   error &&
-  (error.status === 429 ||
+  ([500, 503, 504, 429, 502, 408].includes(error.status) ||
     error.status === 502 ||
     error.status === 408 ||
-    /429|502|408|timeout|timed out|ETIMEDOUT|ECONNABORTED/i.test(
+    /500|503|504|429|502|408|timeout|timed out|ETIMEDOUT|ECONNABORTED|ECONNRESET/i.test(
       `${error.code || ""} ${error.message || ""}`,
     ));
 
@@ -158,10 +173,31 @@ const hasCompleteHistoricalCoverage = (
  */
 const syncPlayerWeekStats = async (seasons) => {
   try {
+    if (!Array.isArray(seasons) || seasons.length === 0) {
+      return failure(
+        "Seasons must be a non-empty array of integers",
+        400,
+        "INVALID_SYNC_SEASONS",
+      );
+    }
+    const normalizedValues = seasons.map((season) => normalizeSeason(season));
+    if (normalizedValues.some((season) => season === null)) {
+      return failure(
+        "Season values must be positive integers",
+        400,
+        "INVALID_SYNC_SEASONS",
+      );
+    }
+    const normalizedSeasons = [...new Set(normalizedValues)];
+
     const players = await Players.findAll({
       attributes: ["playerId", "sleeperPlayerId"],
       where: { sleeperPlayerId: { [Op.ne]: null } },
       raw: true,
+    });
+    const normalizedPlayers = players.flatMap((player) => {
+      const sleeperPlayerId = normalizeSleeperPlayerId(player.sleeperPlayerId);
+      return sleeperPlayerId ? [{ ...player, sleeperPlayerId }] : [];
     });
 
     // Get current NFL state to determine current week
@@ -169,12 +205,27 @@ const syncPlayerWeekStats = async (seasons) => {
     if (nflStateResult.error) return nflStateResult;
     const nflState = nflStateResult.data;
     const currentSeason = normalizeSeason(nflState?.season);
+    if (currentSeason === null) {
+      return failure(
+        "NFL state returned an invalid season",
+        502,
+        "INVALID_NFL_STATE_SEASON",
+      );
+    }
     const currentWeek = normalizeWeek(nflState?.week);
+    if (
+      nflState?.season_type === "regular" &&
+      normalizedSeasons.includes(currentSeason) &&
+      currentWeek === null
+    ) {
+      return failure(
+        "NFL state returned an invalid week",
+        502,
+        "INVALID_NFL_STATE_WEEK",
+      );
+    }
     const syncErrors = [];
-    const normalizedSeasons = seasons
-      .map(normalizeSeason)
-      .filter((season) => season !== null);
-    const playerIds = players.map((player) => player.playerId);
+    const playerIds = normalizedPlayers.map((player) => player.playerId);
     const historicalSeasonsToSkip = new Set();
 
     await Promise.all(
@@ -218,7 +269,7 @@ const syncPlayerWeekStats = async (seasons) => {
     );
 
     const tasks = normalizedSeasons.flatMap((season) =>
-      players.map((player) => ({ player, season })),
+      normalizedPlayers.map((player) => ({ player, season })),
     );
     const resultCounts = {
       fetchedPlayerSeasonCount: 0,
@@ -226,8 +277,8 @@ const syncPlayerWeekStats = async (seasons) => {
       changedStatWeekCount: 0,
       changedProjectionWeekCount: 0,
     };
-    const changedStats = [];
-    const changedProjections = [];
+    const changedStatsByKey = new Map();
+    const changedProjectionsByKey = new Map();
 
     await mapWithConcurrency(
       tasks,
@@ -338,7 +389,7 @@ const syncPlayerWeekStats = async (seasons) => {
             source: "sleeper",
           };
           workerChangedStats.push(row);
-          changedStats.push(row);
+          changedStatsByKey.set(`${player.playerId}:${season}:${week}`, row);
         });
 
         projectedStats.forEach((weekData, week) => {
@@ -360,7 +411,10 @@ const syncPlayerWeekStats = async (seasons) => {
             source: "sleeper",
           };
           workerChangedProjections.push(row);
-          changedProjections.push(row);
+          changedProjectionsByKey.set(
+            `${player.playerId}:${season}:${week}`,
+            row,
+          );
         });
 
         resultCounts.changedStatWeekCount += workerChangedStats.length;
@@ -369,21 +423,18 @@ const syncPlayerWeekStats = async (seasons) => {
       },
     );
 
+    const changedStats = [...changedStatsByKey.values()];
+    const changedProjections = [...changedProjectionsByKey.values()];
+
     await Promise.all([
       ...chunk(changedStats, BULK_WRITE_CHUNK_SIZE).map((rows) =>
         PlayerWeekStats.bulkCreate(rows, {
-          updateOnDuplicate: ["stats", "source", "season", "week", "playerId"],
+          updateOnDuplicate: ["stats"],
         }),
       ),
       ...chunk(changedProjections, BULK_WRITE_CHUNK_SIZE).map((rows) =>
         PlayerWeekProjections.bulkCreate(rows, {
-          updateOnDuplicate: [
-            "projections",
-            "source",
-            "season",
-            "week",
-            "playerId",
-          ],
+          updateOnDuplicate: ["projections"],
         }),
       ),
     ]);
@@ -419,7 +470,15 @@ const backfillHistoricalStatsOnce = async () => {
     const nflState = nflStateResult.data;
 
     // Only include regular seasons
-    const seasons = [parseInt(nflState.season, 10)];
+    const season = normalizeSeason(nflState.season);
+    if (season === null) {
+      return failure(
+        "NFL state returned an invalid season",
+        502,
+        "INVALID_NFL_STATE_SEASON",
+      );
+    }
+    const seasons = [season];
 
     // Call syncPlayerWeekStats
     const syncResult = await syncPlayerWeekStats(seasons);
@@ -489,9 +548,12 @@ const runScheduledPlayerStatsSync = async () => {
     const nflState = nflStateResult.data;
 
     if (nflState?.season_type === "regular") {
-      const syncResult = await syncPlayerWeekStats([
-        parseInt(nflState.season, 10),
-      ]);
+      const season = normalizeSeason(nflState.season);
+      if (season === null) {
+        console.error("Unable to read a valid season for player sync");
+        return;
+      }
+      const syncResult = await syncPlayerWeekStats([season]);
       if (syncResult.error) {
         console.error("Current player stats sync failed", syncResult.error);
       }
