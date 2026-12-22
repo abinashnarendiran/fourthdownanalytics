@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import React from "react";
 
 export interface CurrentWeekSelectorProps {
   currentWeek?: number;
@@ -25,15 +25,14 @@ export default function CurrentWeekSelector({
   startWeek = 1,
   endWeek = 18
 }: CurrentWeekSelectorProps) {
-  const [weeks, setWeeks] = useState<number[]>([]);
-
-  useEffect(() => {
-    const generatedWeeks = Array.from(
-      { length: endWeek - startWeek + 1 },
-      (_, i) => startWeek + i
-    );
-    setWeeks(generatedWeeks);
-  }, [startWeek, endWeek]);
+  const selectedWeek =
+    currentWeek === undefined
+      ? undefined
+      : Math.min(Math.max(currentWeek, startWeek), endWeek);
+  const weeks = Array.from(
+    { length: endWeek - startWeek + 1 },
+    (_, i) => startWeek + i,
+  );
 
   return (
     <div className={`w-full max-w-xs ${className}`}>
@@ -48,7 +47,7 @@ export default function CurrentWeekSelector({
         <select
           id="current-week"
           disabled={disabled}
-          value={currentWeek ?? ""}
+          value={selectedWeek ?? ""}
           onChange={(e) => onSelect?.(Number(e.target.value))}
           className={`w-full appearance-none rounded-md border
             px-3 py-2 text-sm

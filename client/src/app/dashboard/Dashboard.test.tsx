@@ -162,20 +162,29 @@ describe("Dashboard page", () => {
   });
 
   it("renders active-season data for a post-season league", async () => {
+    const onPowerRankings = vi.fn();
     mockDashboardApi({
       status: {
         seasonYear: 2024,
-        currentWeek: 17,
+        currentWeek: 18,
+        endWeek: 17,
         leagueStatus: "post_season",
         seasonFinished: false,
       },
+      onPowerRankings,
     });
 
     renderWithProviders(<Dashboard />);
 
     expect(await screen.findByText("Top Dogs")).toBeInTheDocument();
     expect(screen.getByText("Post-Season")).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Select Week" })).toBeInTheDocument();
+    const weekSelector = screen.getByRole("combobox", { name: "Select Week" });
+    expect(weekSelector).toBeInTheDocument();
+    expect(weekSelector).toHaveValue("17");
+    expect(within(weekSelector).getAllByRole("option")).toHaveLength(18);
+    await waitFor(() =>
+      expect(onPowerRankings).toHaveBeenCalledWith({ id: "db-1", week: 17 }),
+    );
   });
 
   it("renders the complete-season view for a finished league", async () => {

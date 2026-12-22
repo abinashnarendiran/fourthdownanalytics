@@ -69,6 +69,7 @@ export interface DashboardSeasonResponse {
 export interface DashboardLeagueStatus {
   seasonYear: number | string;
   currentWeek: number | null;
+  endWeek?: number | null;
   leagueStatus: string;
   seasonFinished: boolean;
 }

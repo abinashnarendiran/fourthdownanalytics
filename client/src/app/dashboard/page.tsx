@@ -92,8 +92,11 @@ export const Dashboard = () => {
 
       const status = sleeperStatus[1];
       setLeagueMetaData(status);
+      const endWeek = status.endWeek ?? 18;
       const seasonWeek =
-        useCurrentWeek ? status.currentWeek ?? 1 : requestedWeek;
+        useCurrentWeek
+          ? Math.min(status.currentWeek ?? 1, endWeek)
+          : Math.min(requestedWeek, endWeek);
       setSelectedWeek(seasonWeek);
       const data = await getSleeperPowerRankingsSeasonData(id, seasonWeek);
       if (data[0] === null) {
@@ -140,6 +143,8 @@ export const Dashboard = () => {
         <div className="flex flex-col">
           <CurrentWeekSelector
             currentWeek={selectedWeek}
+            startWeek={1}
+            endWeek={leagueMetaData?.endWeek ?? 18}
             disabled={loading}
             onSelect={handleSelectWeek}
           />

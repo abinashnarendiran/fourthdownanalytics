@@ -7,6 +7,7 @@ import type {
 export interface SleeperLeagueStatusDTO {
   seasonYear: number | string;
   currentWeek: number | null;
+  endWeek?: number | null;
   leagueStatus:
     | "pre_draft"
     | "drafting"

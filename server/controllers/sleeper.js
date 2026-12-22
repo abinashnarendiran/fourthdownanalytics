@@ -117,10 +117,23 @@ module.exports.getSleeperLeagueStatus = async (req, res) => {
       currentWeek = nflWeek;
     }
 
+    const weekSettings = {
+      playoffWeekStart: sleeperData.settings?.playoff_week_start,
+      playoffTeams: sleeperData.settings?.playoff_teams,
+      playoffRoundType: sleeperData.settings?.playoff_round_type,
+    };
+    const { totalScoringWeeks } = getLeagueWeeks(weekSettings);
+    const numericCurrentWeek = Number(currentWeek);
+    const mappedCurrentWeek =
+      Number.isInteger(numericCurrentWeek) && numericCurrentWeek > 0
+        ? Math.min(numericCurrentWeek, totalScoringWeeks)
+        : null;
+
     // Return fantasy-season-only status
     return res.json({
       seasonYear: leagueSeason, // e.g. 2025
-      currentWeek, // null unless fantasy season is active
+      currentWeek: mappedCurrentWeek, // null unless fantasy season is active
+      endWeek: totalScoringWeeks,
       leagueStatus: sleeperStatus,
       seasonFinished,
     });

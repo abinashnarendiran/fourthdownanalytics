@@ -15,6 +15,7 @@ interface HeaderControlsProps {
   loading: boolean;
   leagueMetaData: {
     leagueStatus: string;
+    endWeek?: number | null;
   } | null;
   chooseTeam?: boolean; // Optional prop to conditionally show team selector
   setTeams?: (teams: TeamRosterOption[]) => void;
@@ -56,6 +57,8 @@ const HeaderControls: React.FC<HeaderControlsProps> = ({
         <div className="flex flex-col">
           <CurrentWeekSelector
             currentWeek={selectedWeek}
+            startWeek={1}
+            endWeek={leagueMetaData?.endWeek ?? 18}
             disabled={loading}
             onSelect={handleSelectWeek}
           />

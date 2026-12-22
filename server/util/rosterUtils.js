@@ -102,21 +102,29 @@ const attachUsersToRosters = (rosters, users) => {
 
 // Helper to calculate league weeks
 const getLeagueWeeks = (settings) => {
-  const playoffStart = settings.playoffWeekStart || 15;
-  const playoffTeams = settings.playoffTeams || 0;
+  const playoffStart = Number.isInteger(settings.playoffWeekStart)
+    ? settings.playoffWeekStart
+    : 15;
+  const playoffTeams = Number.isInteger(settings.playoffTeams)
+    ? settings.playoffTeams
+    : 0;
 
-  const regularSeasonWeeks = playoffStart - 1;
-  let rounds = 0;
-  if (playoffTeams > 0) {
-    rounds = Math.ceil(Math.log2(playoffTeams));
+  const regularSeasonWeeks = Math.max(1, playoffStart - 1);
+  const rounds =
+    playoffTeams > 0 ? Math.ceil(Math.log2(playoffTeams)) : 0;
+
+  let playoffWeeks = rounds;
+  if (settings.playoffRoundType === 2) {
+    playoffWeeks = rounds * 2;
+  } else if (settings.playoffRoundType === 1) {
+    playoffWeeks = rounds + 1;
   }
-  const playoffWeeks = rounds * (settings.playoffRoundType === 1 ? 2 : 1);
 
   return {
     playoffStart,
     regularSeasonWeeks,
     playoffWeeks,
-    totalScoringWeeks: regularSeasonWeeks + playoffWeeks,
+    totalScoringWeeks: Math.min(18, regularSeasonWeeks + playoffWeeks),
   };
 };
 
