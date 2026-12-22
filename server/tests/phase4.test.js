@@ -21,9 +21,47 @@ test("regular season weeks use playoffWeekStart and playoff rounds remain separa
     {
       playoffStart: 15,
       regularSeasonWeeks: 14,
-      playoffWeeks: 6,
-      totalScoringWeeks: 20,
+      playoffWeeks: 4,
+      totalScoringWeeks: 18,
     },
+  );
+});
+
+test("playoff round type is handled for one-week, championship-two-week, and all-rounds-two-week formats", () => {
+  assert.equal(
+    getLeagueWeeks({
+      playoffWeekStart: 15,
+      playoffRoundType: 0,
+      playoffTeams: 4,
+    }).playoffWeeks,
+    2,
+  );
+  assert.equal(
+    getLeagueWeeks({
+      playoffWeekStart: 15,
+      playoffRoundType: 1,
+      playoffTeams: 4,
+    }).playoffWeeks,
+    3,
+  );
+  assert.equal(
+    getLeagueWeeks({
+      playoffWeekStart: 15,
+      playoffRoundType: 2,
+      playoffTeams: 4,
+    }).playoffWeeks,
+    4,
+  );
+});
+
+test("missing league playoff settings fall back to regular-season-only weeks", () => {
+  assert.equal(
+    getLeagueWeeks({
+      playoffWeekStart: null,
+      playoffRoundType: null,
+      playoffTeams: 0,
+    }).totalScoringWeeks,
+    14,
   );
 });
 
