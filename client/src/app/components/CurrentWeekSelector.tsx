@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { clampWeek } from "@/utils/week";
 
 export interface CurrentWeekSelectorProps {
   currentWeek?: number;
@@ -25,13 +26,19 @@ export default function CurrentWeekSelector({
   startWeek = 1,
   endWeek = 18
 }: CurrentWeekSelectorProps) {
+  const safeStart =
+    Number.isFinite(startWeek) && startWeek >= 1
+      ? Math.trunc(startWeek)
+      : 1;
+  const safeEnd =
+    Number.isFinite(endWeek) && endWeek >= safeStart
+      ? Math.trunc(endWeek)
+      : safeStart;
   const selectedWeek =
-    currentWeek === undefined
-      ? undefined
-      : Math.min(Math.max(currentWeek, startWeek), endWeek);
+    currentWeek === undefined ? undefined : clampWeek(currentWeek, safeEnd, safeStart);
   const weeks = Array.from(
-    { length: endWeek - startWeek + 1 },
-    (_, i) => startWeek + i,
+    { length: safeEnd - safeStart + 1 },
+    (_, i) => safeStart + i,
   );
 
   return (

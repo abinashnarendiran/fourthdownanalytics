@@ -24,6 +24,7 @@ import HeaderControls from "../components/HeaderControls";
 import InSeason from "./InSeason/InSeason";
 import TeamComparisonDrawer from "./components/TeamComparisonDrawer";
 import { ErrorBoundary } from "../components/ErrorBoundary";
+import { clampWeek } from "@/utils/week";
 
 const readQueryId = (name: string): number | null => {
   if (typeof window === "undefined") return null;
@@ -51,6 +52,8 @@ export default function TeamAnalysis() {
   const analysisRequests = useRef(
     new Map<string, Promise<ApiResult<TeamAnalysisData>>>(),
   );
+  const statusRequestIdRef = useRef(0);
+  const analysisRequestIdRef = useRef(0);
   const [selectedLeague, setSelectedLeague] = useState<FantasyLeague | null>(
     null,
   );
@@ -152,12 +155,14 @@ export default function TeamAnalysis() {
     if (!selectedLeague) return;
 
     let active = true;
+    const requestId = ++statusRequestIdRef.current;
+    setLoadingStatus(true);
 
     const fetchStatus = async () => {
       const [requestError, status] = await getSleeperLeagueStatus(
         selectedLeague.id,
       );
-      if (!active) return;
+      if (!active || requestId !== statusRequestIdRef.current) return;
 
       if (requestError) {
         setError(requestError.message);
@@ -165,18 +170,28 @@ export default function TeamAnalysis() {
         setLoadingAnalysis(false);
       } else {
         setLeagueMetaData(status);
-        setSelectedWeek(
-          Math.min(status.currentWeek ?? 1, status.endWeek ?? 18),
-        );
+        const endWeek =
+          typeof status.endWeek === "number" &&
+          Number.isFinite(status.endWeek) &&
+          status.endWeek >= 1
+            ? Math.trunc(status.endWeek)
+            : 18;
+        setSelectedWeek(clampWeek(status.currentWeek, endWeek));
         if (status.leagueStatus === LEAGUE_STATUS.preDraft.value) {
           setLoadingAnalysis(false);
         }
       }
-      setLoadingStatus(false);
+      if (active && requestId === statusRequestIdRef.current) {
+        setLoadingStatus(false);
+      }
     };
 
     void fetchStatus().catch((requestError: unknown) => {
-      if (!active) return;
+      if (
+        !active ||
+        requestId !== statusRequestIdRef.current ||
+        (requestError instanceof Error && requestError.name === "AbortError")
+      ) return;
       setError(
         requestError instanceof Error
           ? requestError.message
@@ -184,7 +199,9 @@ export default function TeamAnalysis() {
       );
       setLeagueMetaData(null);
       setLoadingAnalysis(false);
-      setLoadingStatus(false);
+      if (active && requestId === statusRequestIdRef.current) {
+        setLoadingStatus(false);
+      }
     });
 
     return () => {
@@ -200,6 +217,8 @@ export default function TeamAnalysis() {
     }
 
     let active = true;
+    const requestId = ++analysisRequestIdRef.current;
+    setLoadingAnalysis(true);
 
     const fetchAnalysis = async () => {
       const [requestError, analysis] = await requestTeamAnalysis(
@@ -208,7 +227,7 @@ export default function TeamAnalysis() {
         selectedTeam.rosterId,
         leagueMetaData.leagueStatus,
       );
-      if (!active) return;
+      if (!active || requestId !== analysisRequestIdRef.current) return;
 
       if (requestError) {
         analysisRequests.current.delete(
@@ -220,18 +239,26 @@ export default function TeamAnalysis() {
       } else {
         setTeamAnalysisData(analysis);
       }
-      setLoadingAnalysis(false);
+      if (active && requestId === analysisRequestIdRef.current) {
+        setLoadingAnalysis(false);
+      }
     };
 
     void fetchAnalysis().catch((requestError: unknown) => {
-      if (!active) return;
+      if (
+        !active ||
+        requestId !== analysisRequestIdRef.current ||
+        (requestError instanceof Error && requestError.name === "AbortError")
+      ) return;
       setError(
         requestError instanceof Error
           ? requestError.message
           : "Unable to load team analysis",
       );
       setTeamAnalysisData(null);
-      setLoadingAnalysis(false);
+      if (active && requestId === analysisRequestIdRef.current) {
+        setLoadingAnalysis(false);
+      }
     });
 
     return () => {
@@ -277,6 +304,8 @@ export default function TeamAnalysis() {
   );
 
   const handleSelectLeague = (league: FantasyLeague) => {
+    ++statusRequestIdRef.current;
+    ++analysisRequestIdRef.current;
     setLoadingStatus(true);
     setSelectedWeek(1);
     setSelectedTeam(null);
@@ -295,6 +324,7 @@ export default function TeamAnalysis() {
   };
 
   const handleSelectWeek = (week: number) => {
+    ++analysisRequestIdRef.current;
     setComparisonOpen(false);
     setCompareRosterFromUrl(null);
     compareRosterFromUrlRef.current = null;
@@ -302,7 +332,9 @@ export default function TeamAnalysis() {
     setLoadingAnalysis(true);
     setTeamAnalysisData(null);
     setError("");
-    setSelectedWeek(week);
+    setSelectedWeek(
+      clampWeek(week, leagueMetaData?.endWeek ?? 18),
+    );
   };
 
   const handleSelectTeam = useCallback(
