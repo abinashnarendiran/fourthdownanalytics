@@ -494,7 +494,7 @@ const TeamComparisonDrawer: React.FC<TeamComparisonDrawerProps> = ({
                         maximumScore,
                         maximumDensity,
                       )}
-                      className="fill-none stroke-accent"
+                      className="fill-none stroke-blue-600"
                       strokeWidth="3"
                     />
                     <path
@@ -504,7 +504,7 @@ const TeamComparisonDrawer: React.FC<TeamComparisonDrawerProps> = ({
                         maximumScore,
                         maximumDensity,
                       )}
-                      className="fill-none stroke-muted-foreground"
+                      className="fill-none stroke-black"
                       strokeWidth="3"
                     />
                     <text
@@ -527,12 +527,12 @@ const TeamComparisonDrawer: React.FC<TeamComparisonDrawerProps> = ({
                   </svg>
                   <div className="flex flex-wrap gap-4 text-xs">
                     <span className="inline-flex items-center gap-2">
-                      <span className="h-2.5 w-2.5 rounded-full bg-accent" />
+                      <span className="h-2.5 w-2.5 rounded-full bg-blue-600" />
                       {primaryName} · μ{" "}
                       {comparison.scoreDistribution.primary.mean.toFixed(1)}
                     </span>
-                    <span className="inline-flex items-center gap-2 text-foreground/60">
-                      <span className="h-2.5 w-2.5 rounded-full bg-muted-foreground" />
+                    <span className="inline-flex items-center gap-2 text-black">
+                      <span className="h-2.5 w-2.5 rounded-full bg-black" />
                       {secondaryName} · μ{" "}
                       {comparison.scoreDistribution.secondary.mean.toFixed(1)}
                     </span>

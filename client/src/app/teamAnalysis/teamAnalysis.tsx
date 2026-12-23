@@ -137,16 +137,14 @@ const TeamAnalysisView: React.FC<TeamAnalysisViewProps> = ({
           </p>
         </div>
         <span
-          className={`rounded-full px-3 py-1 text-sm font-semibold ${luck.className}`}
-        >
+          className={`rounded-full px-3 py-1 text-sm font-semibold ${luck.className}`}>
           {luck.label}
         </span>
       </header>
 
       <section
         aria-label="Expected wins and luck"
-        className="grid gap-4 sm:grid-cols-3"
-      >
+        className="grid gap-4 sm:grid-cols-3">
         <article className="rounded-xl border border-border bg-background p-5">
           <p className="text-sm font-medium text-muted-foreground">
             Actual Wins
@@ -188,8 +186,7 @@ const TeamAnalysisView: React.FC<TeamAnalysisViewProps> = ({
 
       <nav
         aria-label="Team analysis metrics"
-        className="flex flex-wrap gap-2 border-b border-border pb-3"
-      >
+        className="flex flex-wrap gap-2 border-b border-border pb-3">
         {tabs.map((tab) => (
           <button
             key={tab.key}
@@ -200,8 +197,7 @@ const TeamAnalysisView: React.FC<TeamAnalysisViewProps> = ({
               activeMetric === tab.key
                 ? "bg-accent text-background"
                 : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground"
-            }`}
-          >
+            }`}>
             {tab.label}
           </button>
         ))}
@@ -222,7 +218,7 @@ const TeamAnalysisView: React.FC<TeamAnalysisViewProps> = ({
                 Team
               </span>
               <span className="inline-flex items-center gap-2 text-muted-foreground">
-                <span className="h-2.5 w-2.5 rounded-full bg-muted-foreground" />
+                <span className="h-2.5 w-2.5 rounded-full bg-black" />
                 League average
               </span>
             </div>
@@ -238,8 +234,7 @@ const TeamAnalysisView: React.FC<TeamAnalysisViewProps> = ({
                 aria-label="Weekly team points and league average line chart"
                 className="h-72 min-w-150 w-full"
                 role="img"
-                viewBox="0 0 1000 300"
-              >
+                viewBox="0 0 1000 300">
                 {[0, 1, 2, 3].map((line) => {
                   const y = 24 + line * (220 / 3);
                   return (
@@ -271,8 +266,7 @@ const TeamAnalysisView: React.FC<TeamAnalysisViewProps> = ({
                       className="fill-accent"
                       cx={teamPoints[index]?.x}
                       cy={teamPoints[index]?.y}
-                      r="5"
-                    >
+                      r="5">
                       <title>
                         Week {week.week}: {week.teamPoints.toFixed(2)} points
                       </title>
@@ -281,8 +275,7 @@ const TeamAnalysisView: React.FC<TeamAnalysisViewProps> = ({
                       className="fill-muted-foreground"
                       cx={leaguePoints[index]?.x}
                       cy={leaguePoints[index]?.y}
-                      r="4"
-                    >
+                      r="4">
                       <title>
                         Week {week.week} league average:{" "}
                         {week.leagueAvg.toFixed(2)} points
@@ -293,8 +286,7 @@ const TeamAnalysisView: React.FC<TeamAnalysisViewProps> = ({
                       x={teamPoints[index]?.x}
                       y="274"
                       textAnchor="middle"
-                      fontSize="12"
-                    >
+                      fontSize="12">
                       W{week.week}
                     </text>
                   </g>
@@ -303,16 +295,14 @@ const TeamAnalysisView: React.FC<TeamAnalysisViewProps> = ({
                   className="fill-muted-foreground"
                   x="40"
                   y="18"
-                  fontSize="11"
-                >
+                  fontSize="11">
                   {maxValue.toFixed(0)} pts
                 </text>
                 <text
                   className="fill-muted-foreground"
                   x="40"
                   y="258"
-                  fontSize="11"
-                >
+                  fontSize="11">
                   {minValue.toFixed(0)} pts
                 </text>
               </svg>
@@ -342,16 +332,14 @@ const TeamAnalysisView: React.FC<TeamAnalysisViewProps> = ({
                   {schedule.distribution.map((result) => (
                     <div
                       key={result.wins}
-                      className="grid grid-cols-[5rem_1fr_5rem] items-center gap-3 text-sm"
-                    >
+                      className="grid grid-cols-[5rem_1fr_5rem] items-center gap-3 text-sm">
                       <span>
                         {result.wins.toFixed(1)}–{result.losses.toFixed(1)}
                       </span>
                       <div
                         role="img"
                         aria-label={`${result.probability.toFixed(1)} percent of schedules`}
-                        className="h-3 overflow-hidden rounded-full bg-border"
-                      >
+                        className="h-3 overflow-hidden rounded-full bg-border">
                         <div
                           className="h-full rounded-full bg-accent"
                           style={{ width: `${result.probability}%` }}
@@ -446,8 +434,8 @@ const TeamAnalysisView: React.FC<TeamAnalysisViewProps> = ({
                 Positional Starter Quality
               </h3>
               <p className="text-sm text-muted-foreground">
-                Mean actual starter points per week, including flex starters
-                by player position, against the league average and leader.
+                Mean actual starter points per week, including flex starters by
+                player position, against the league average and leader.
               </p>
               {radar.some((axis) =>
                 [axis.team, axis.leagueAverage, axis.leagueLeader].some(
@@ -470,8 +458,7 @@ const TeamAnalysisView: React.FC<TeamAnalysisViewProps> = ({
                   role="img"
                   aria-label="Selected team, league average, and league leader positional radar"
                   viewBox="0 0 360 360"
-                  className="h-80 w-full max-w-sm"
-                >
+                  className="h-80 w-full max-w-sm">
                   {[0.25, 0.5, 0.75, 1].map((scale) => (
                     <polygon
                       key={scale}
@@ -505,8 +492,7 @@ const TeamAnalysisView: React.FC<TeamAnalysisViewProps> = ({
                           y={radarCenter + Math.sin(angle) * (radarRadius + 18)}
                           textAnchor="middle"
                           dominantBaseline="middle"
-                          fontSize="12"
-                        >
+                          fontSize="12">
                           {axis.position}
                         </text>
                       </g>
@@ -550,13 +536,17 @@ const TeamAnalysisView: React.FC<TeamAnalysisViewProps> = ({
                     ["League average", "bg-muted-foreground"],
                     ["League leader", "bg-foreground/50"],
                   ].map(([label, swatch]) => (
-                    <p key={label} className="flex items-center gap-2">
+                    <p
+                      key={label}
+                      className="flex items-center gap-2">
                       <span className={`h-3 w-3 rounded-full ${swatch}`} />
                       {label}
                     </p>
                   ))}
                   {radar.map((axis) => (
-                    <p key={axis.position} className="text-muted-foreground">
+                    <p
+                      key={axis.position}
+                      className="text-muted-foreground">
                       {axis.position}: {axis.team?.toFixed(2) ?? "—"} pts/wk
                     </p>
                   ))}
@@ -584,8 +574,7 @@ const TeamAnalysisView: React.FC<TeamAnalysisViewProps> = ({
                 {positions.map((position) => (
                   <article
                     key={position.position}
-                    className="rounded-xl border border-border bg-background p-5"
-                  >
+                    className="rounded-xl border border-border bg-background p-5">
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <h4 className="text-base font-semibold">
@@ -604,8 +593,7 @@ const TeamAnalysisView: React.FC<TeamAnalysisViewProps> = ({
                               : position.vsLeagueAverage < 0
                                 ? "bg-amber-100 text-amber-800"
                                 : "bg-muted text-muted-foreground"
-                        }`}
-                      >
+                        }`}>
                         {position.vsLeagueAverage === null
                           ? "Scores pending"
                           : position.vsLeagueAverage > 0
@@ -634,8 +622,7 @@ const TeamAnalysisView: React.FC<TeamAnalysisViewProps> = ({
                         {position.players.map((player) => (
                           <li
                             key={player.playerId}
-                            className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
-                          >
+                            className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
                             <span className="font-medium">{player.name}</span>
                             <span className="text-muted-foreground">
                               {[player.team, player.status]
