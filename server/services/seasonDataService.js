@@ -187,7 +187,10 @@ const completeSeason = async ({
     });
     if (finalPowerRankingsResult.error) return finalPowerRankingsResult;
 
-    return success({ finalPowerRankings: finalPowerRankingsResult.data });
+    return success({
+      finalPowerRankings: finalPowerRankingsResult.data,
+      playoffTeams: weekSettings.playoffTeams,
+    });
   } catch (e) {
     console.error("Failed to build completed-season analytics:", e);
     return failure(e, 500, "COMPLETED_SEASON_ANALYTICS_FAILED");
@@ -335,7 +338,10 @@ const inSeason = async ({
     });
     if (powerRankingsResult.error) return powerRankingsResult;
 
-    return success({ powerRankings: powerRankingsResult.data });
+    return success({
+      powerRankings: powerRankingsResult.data,
+      playoffTeams: weekSettings.playoffTeams,
+    });
   } catch (e) {
     console.error("Failed to build in-season analytics:", e);
     return failure(e, 500, "IN_SEASON_ANALYTICS_FAILED");

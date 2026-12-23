@@ -67,6 +67,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
           <Link href="/" className={linkStyle("/")}>Dashboard</Link>
           <Link href="/integrations" className={linkStyle("/integrations")}>Connect Platforms</Link>
           <Link href="/teamAnalysis" className={linkStyle("/teamAnalysis")}>Team Analysis</Link>
+          <Link href="/powerRankings" className={linkStyle("/powerRankings")}>Power Rankings</Link>
           <Link href="/profile" className={linkStyle("/profile")}>Profile</Link>
         </nav>
       </aside>
