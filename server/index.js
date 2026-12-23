@@ -5,6 +5,8 @@ const cors = require("cors");
 const morgan = require("morgan");
 const sequelize = require("./config/db");
 
+dotenv.config();
+
 const { authenticate } = require("./middleware/passport");
 
 const routes = require("./routes");
@@ -21,7 +23,7 @@ app.use(express.json());
 const publicPaths = ["/api/auth/login", "/api/auth/signup"];
 app.use((req, res, next) => {
   if (publicPaths.includes(req.path)) return next();
-  authenticate(req, res, next);
+  return authenticate(req, res, next);
 });
 
 // Mount all routes under /api
@@ -31,14 +33,15 @@ app.use("/api", routes);
 require("./cronjobs");
 
 // Database
+const PORT = process.env.PORT || 5000;
 sequelize
   .authenticate()
   .then(() => console.log("Database connected"))
   .catch((err) => console.error(err));
 
 sequelize.sync({
-  logging: process.env.NODE_ENV === "development" ? console.log : false
+  logging: process.env.NODE_ENV === "development" ? console.log : false,
 });
+
 // Start server
-const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => console.log(`Server running on port ${PORT}`));

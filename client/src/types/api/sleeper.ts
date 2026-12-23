@@ -7,7 +7,14 @@ import type {
 export interface SleeperLeagueStatusDTO {
   seasonYear: number | string;
   currentWeek: number | null;
-  leagueStatus: "pre_draft" | "in_season" | "complete" | string;
+  endWeek?: number | null;
+  leagueStatus:
+    | "pre_draft"
+    | "drafting"
+    | "in_season"
+    | "post_season"
+    | "complete"
+    | string;
   seasonFinished: boolean;
 }
 
@@ -97,6 +104,12 @@ export interface PreDraftSeasonDTO {
 }
 
 export interface SleeperSeasonDataResponseDTO {
-  status: "pre_draft" | "in_season" | "complete" | string;
+  status:
+    | "pre_draft"
+    | "drafting"
+    | "in_season"
+    | "post_season"
+    | "complete"
+    | string;
   league: CompleteSeasonDTO | InSeasonDTO | PreDraftSeasonDTO;
 }

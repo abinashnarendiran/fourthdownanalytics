@@ -218,6 +218,56 @@ test("Player rows load related stats and projections and reject orphan children"
   }
 });
 
+test("Weekly stats and projections reject duplicate Sleeper source rows", async () => {
+  const token = randomUUID();
+  const player = await Players.create({
+    sleeperPlayerId: `vitest-unique-${token}`,
+    position: "QB",
+  });
+
+  try {
+    await PlayerWeekStats.create({
+      playerId: player.playerId,
+      season: 2025,
+      week: 1,
+      stats: { points: 10 },
+      source: "sleeper",
+    });
+    await expect(
+      PlayerWeekStats.create({
+        playerId: player.playerId,
+        season: 2025,
+        week: 1,
+        stats: { points: 11 },
+        source: "sleeper",
+      }),
+    ).rejects.toMatchObject({ name: "SequelizeUniqueConstraintError" });
+
+    await PlayerWeekProjections.create({
+      playerId: player.playerId,
+      season: 2025,
+      week: 1,
+      projections: { points: 9 },
+      source: "sleeper",
+    });
+    await expect(
+      PlayerWeekProjections.create({
+        playerId: player.playerId,
+        season: 2025,
+        week: 1,
+        projections: { points: 10 },
+        source: "sleeper",
+      }),
+    ).rejects.toMatchObject({ name: "SequelizeUniqueConstraintError" });
+  } finally {
+    await PlayerWeekStats.destroy({ where: { playerId: player.playerId } });
+    await PlayerWeekProjections.destroy({
+      where: { playerId: player.playerId },
+    });
+    await Players.destroy({ where: { playerId: player.playerId } });
+  }
+});
+
 test("Jobs rows can be created, queried, updated, and removed independently", async () => {
   const name = `vitest-${randomUUID()}`;
 
